@@ -1,0 +1,3 @@
+#!/bin/sh
+# The ESP32-S3 images need hal_espressif patched (patches/hal_espressif/). Idempotent; see tools/apply_patches.
+exec "$(dirname "$0")/apply_patches" hal_espressif

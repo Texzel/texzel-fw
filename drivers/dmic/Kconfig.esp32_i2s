@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config DMIC_ESP32_I2S
+	bool "ESP32-S3 I2S controller as a DMIC (PDM or I2S microphone, receive only)"
+	default y
+	depends on DT_HAS_TEXZEL_ESP32_I2S_DMIC_ENABLED && AUDIO_DMIC
+	select DMA
+	select CLOCK_CONTROL
+	select PINCTRL
+	help
+	  Driver for a microphone on the ESP32-S3 I2S controller, written on hal_espressif's I2S HAL (the layer ESP-IDF's driver calls) with
+	  ESP-IDF's esp_driver_i2s as the reference for the register order. See drivers/dmic/README.md.
+
+if DMIC_ESP32_I2S
+
+config DMIC_ESP32_I2S_DMA_BUFFER_BYTES
+	int "Bytes of each of the two DMA buffers"
+	default 2560
+	range 64 4092
+	help
+	  One DMIC block must fit in one DMA buffer (4092 bytes is the most one descriptor carries). A 20 ms block at 16 kHz is 640 bytes
+	  from a PDM microphone, 1280 from an I2S microphone read as 32 bit words, 2560 from two of them.
+
+endif # DMIC_ESP32_I2S
+
+config DMIC_ESP32_I2S_SIM
+	bool "Stand in for the ESP32-S3 I2S microphone on native_sim (recorded DMA buffers)"
+	default y
+	depends on DT_HAS_TEXZEL_DMIC_SIM_ENABLED && AUDIO_DMIC
+	help
+	  The same DMIC API, plan and conversion as the real driver, a timer for the DMA channel and recorded data for the microphone.

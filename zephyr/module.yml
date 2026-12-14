@@ -1,0 +1,8 @@
+name: texzel_fw
+build:
+  cmake: drivers
+  kconfig: drivers/Kconfig
+  settings:
+    # The Omi CV1 board (omi/nrf5340/cpuapp), moved here from the current firmware (texzel-app/omi/firmware/boards/omi).
+    board_root: boards/omi_cv1/board
+    dts_root: .

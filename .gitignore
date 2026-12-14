@@ -1,0 +1,15 @@
+build/
+.cache/
+*.o
+*.a
+compile_commands.json
+.token
+.west/
+modules/
+*.pem
+*.key
+!*.pub.pem
+tools/bootsim/mcuboot-view/
+tools/bootsim/target/
+__pycache__/
+*.pyc

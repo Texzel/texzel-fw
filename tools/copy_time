@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""How long the stock bootloader's overwrite copy takes on a Standard CV1 and Clip, and how much charge it needs (docs/stock-bootloaders.md section 4a).
+
+    tools/copy_time                      both boards, from the images in $MF_OUT/cv1 and $MF_OUT/clip (tools/mfb cv1, tools/mfb clip)
+    tools/copy_time cv1 --app 443792 --radio 159920     one board, with the image sizes given
+
+THIS IS AN ESTIMATE, NOT A MEASUREMENT. Nothing was run on a board. The numbers are the flash timing figures of the nRF5340 family and plain assumptions, listed below, and
+a stopwatch reading on a board replaces them. The copy of MCUboot in overwrite only mode erases a page of the first
+slot, then copies it from the second slot (external flash), page by page, for the size of the image only, and it checks the signature of the second slot before and the
+first slot after (CONFIG_BOOT_VALIDATE_SLOT0 is on in Omi's build). The radio image is copied the same way into the radio's own flash.
+
+  page erase      85 ms      (the worst case figure of the family; 4 KB pages in the application core's flash, 2 KB pages in the radio core's)
+  word write      41 us      per 32 bit word
+  external read   1 MB/s     SPI at 8 MHz, in step with the writes, so it is added, not hidden: a pessimistic choice
+  check           1.5 MB/s   software SHA-256 at 64 MHz, plus 0.5 s for the RSA-2048 verify, per image and per pass (two passes)
+  current         40 mA      the whole board while it copies (the processor at 64 MHz, the flash erasing, the external flash and the card idle): a round number above
+                             what the parts need, so the charge is an upper bound
+"""
+
+import argparse
+import math
+import os
+import sys
+from pathlib import Path
+
+OUT = Path(os.environ.get("MF_OUT", Path.home() / ".cache" / "mf-build"))
+ERASE_S, WORD_S, READ_BPS, HASH_BPS, RSA_S, MA = 0.085, 41e-6, 1e6, 1.5e6, 0.5, 40.0
+PAGE = {"app": 4096, "radio": 2048}
+
+BUILT = {
+    "cv1": {"app": OUT / "cv1" / "app" / "zephyr" / "zephyr.signed.bin", "radio": OUT / "cv1" / "signed_by_mcuboot_and_b0_ipc_radio.bin"},
+    "clip": {"app": OUT / "clip" / "app" / "zephyr" / "zephyr.signed.bin", "radio": OUT / "clip" / "signed_by_mcuboot_and_b0_ipc_radio.bin"},
+}
+
+
+def seconds(kind: str, size: int) -> float:
+    pages = math.ceil(size / PAGE[kind])
+    return pages * ERASE_S + math.ceil(size / 4) * WORD_S + size / READ_BPS + 2 * (size / HASH_BPS + RSA_S)
+
+
+def estimate(app: int, radio: int) -> dict:
+    a, r = seconds("app", app), seconds("radio", radio)
+    return {"app_s": round(a, 1), "radio_s": round(r, 1), "both_s": round(a + r, 1), "both_mah": round((a + r) * MA / 3600, 2)}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("board", nargs="?", choices=sorted(BUILT))
+    ap.add_argument("--app", type=int)
+    ap.add_argument("--radio", type=int)
+    a = ap.parse_args(argv)
+    boards = [a.board] if a.board else sorted(BUILT)
+    for b in boards:
+        app = a.app if a.app else (BUILT[b]["app"].stat().st_size if BUILT[b]["app"].is_file() else None)
+        radio = a.radio if a.radio else (BUILT[b]["radio"].stat().st_size if BUILT[b]["radio"].is_file() else None)
+        if app is None or radio is None:
+            print(f"copy_time: no built images for the {b} in {OUT}: run tools/mfb {b}, or give --app and --radio", file=sys.stderr)
+            return 1
+        e = estimate(app, radio)
+        print(f"{b}: application {app} bytes {e['app_s']} s, radio {radio} bytes {e['radio_s']} s, both {e['both_s']} s, {e['both_mah']} mAh at {MA:.0f} mA")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,11 @@
+/* A PDM microphone on the ESP32-S3 receiver, as the native_sim stand in (drivers/dmic/dmic_esp32_i2s_sim.c) */
+/ {
+	aliases {
+		dmic0 = &mic0;
+	};
+
+	mic0: dmic {
+		compatible = "texzel,dmic-sim";
+		mode = "pdm";
+	};
+};

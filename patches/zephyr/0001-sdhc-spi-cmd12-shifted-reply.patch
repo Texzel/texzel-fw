@@ -1,0 +1,74 @@
+diff --git a/drivers/sdhc/sdhc_spi.c b/drivers/sdhc/sdhc_spi.c
+index a4528516..2cb7634f 100644
+--- a/drivers/sdhc/sdhc_spi.c
++++ b/drivers/sdhc/sdhc_spi.c
+@@ -227,6 +227,20 @@ static int sdhc_spi_wait_unbusy(const struct device *dev,
+ }
+ 
+ 
++/* Decode an R1 response that starts partway through a byte: the leading bits of first are the idle line (all ones), R1 starts at its first
++ * zero bit and continues into second. first must not be 0xff.
++ */
++static uint8_t sdhc_spi_unshift_r1(uint8_t first, uint8_t second)
++{
++	uint16_t rotator = ((uint16_t)first << 8) | second;
++
++	while ((rotator & 0x8000U) != 0U) {
++		rotator = (uint16_t)(rotator << 1);
++	}
++
++	return (uint8_t)(rotator >> 8);
++}
++
+ /* Read SD command from SPI response */
+ static int sdhc_spi_response_get(const struct device *dev, struct sdhc_command *cmd,
+ 	int rx_len)
+@@ -244,8 +258,19 @@ static int sdhc_spi_response_get(const struct device *dev, struct sdhc_command *
+ 	 * initial "card ready" byte.
+ 	 */
+ 	response += 8;
+-	while (response < end && ((*response & SD_SPI_START) == SD_SPI_START)) {
+-		response++;
++	if (cmd->opcode == SD_STOP_TRANSMISSION) {
++		/* CMD12 stops a multiple block read while the card may still be sending the next data block, and it can stop
++		 * partway through a byte, so its R1 does not have to start on a byte boundary. Skip only idle bytes: a byte
++		 * that is not 0xff but has its MSB set holds the start of R1. (the fix of Omi commit
++		 * db909cf58, Apache-2.0.)
++		 */
++		while (response < end && *response == 0xff) {
++			response++;
++		}
++	} else {
++		while (response < end && ((*response & SD_SPI_START) == SD_SPI_START)) {
++			response++;
++		}
+ 	}
+ 	if (response == end) {
+ 		/* Some cards are slow, and need more time to respond. Continue
+@@ -270,8 +295,24 @@ static int sdhc_spi_response_get(const struct device *dev, struct sdhc_command *
+ 			return -ETIMEDOUT;
+ 		}
+ 	}
+-	/* Record R1 response */
+-	cmd->response[0] = *response++;
++	if ((cmd->opcode == SD_STOP_TRANSMISSION) && ((*response & SD_SPI_START) != 0U)) {
++		/* Bit-shifted R1, it continues into the next byte */
++		uint8_t first = *response++;
++		uint8_t next;
++
++		if (response < end) {
++			next = *response++;
++		} else {
++			ret = sdhc_spi_rx(config->spi_dev, dev_data->spi_cfg, &next, 1);
++			if (ret < 0) {
++				return ret;
++			}
++		}
++		cmd->response[0] = sdhc_spi_unshift_r1(first, next);
++	} else {
++		/* Record R1 response */
++		cmd->response[0] = *response++;
++	}
+ 	/* Check response for error */
+ 	if (cmd->response[0] != 0) {
+ 		if (cmd->response[0] &	(SD_SPI_R1PARAMETER_ERR | SD_SPI_R1ADDRESS_ERR)) {

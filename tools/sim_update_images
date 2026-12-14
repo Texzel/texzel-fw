@@ -1,0 +1,24 @@
+#!/bin/sh
+# The native_sim images the update flow tests run (docs/update-tests.md): the recorder built as 0.1.0 and as 0.2.0 with the SMP server over UDP
+# (app/overlays/sim_mcumgr.conf), each wrapped by imgtool with MCUboot's public sample key (the one the simulated bootloader trusts, tools/bootsim).
+#
+#   tools/sim_update_images
+#
+# Writes to ~/.cache/mf-build/sim-update: build-<version>/, signed-<version>.bin and manifest.json (version, program, signed image), which the server's
+# tests/test_fw_update_*.py read. They skip when the manifest is absent. About five minutes the first time.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$HERE")"
+OUT="${MF_OUT:-$HOME/.cache/mf-build}/sim-update"
+PY="${MF_PY:-$HOME/ncs/venv-3.3.0/bin/python}"
+IMGTOOL="${MF_IMGTOOL:-${MF_WS:-$HOME/ncs/mf-ws335}/bootloader/mcuboot/scripts/imgtool.py}"
+KEY="${MF_WS:-$HOME/ncs/mf-ws335}/bootloader/mcuboot/root-rsa-2048.pem"
+SLOT=0x69000   # native_sim's slot0_partition and slot1_partition
+
+mkdir -p "$OUT"
+for v in 0.1.0 0.2.0; do
+    printf 'CONFIG_MF_FW_VERSION="%s"\n' "$v" > "$OUT/v$v.conf"
+    "$HERE/mfw" build -p always -b native_sim/native/64 -d "$OUT/build-$v" texzel-fw/app -- "-DEXTRA_CONF_FILE=$ROOT/app/overlays/sim_mcumgr.conf;$OUT/v$v.conf" -DEXTRA_CFLAGS=-DCONFIG_FLASH_LOAD_OFFSET=0xc000 > "$OUT/build-$v.log" 2>&1 || { echo "build $v failed, see $OUT/build-$v.log"; exit 1; }
+    "$PY" "$IMGTOOL" sign --header-size 0x200 --align 4 --slot-size "$SLOT" --version "$v" --pad-header -k "$KEY" "$OUT/build-$v/app/zephyr/zephyr.bin" "$OUT/signed-$v.bin" || exit 1
+    echo "ok    $v"
+done
+printf '{"0.1.0": {"exe": "%s/build-0.1.0/app/zephyr/zephyr.exe", "signed": "%s/signed-0.1.0.bin"},\n "0.2.0": {"exe": "%s/build-0.2.0/app/zephyr/zephyr.exe", "signed": "%s/signed-0.2.0.bin"}}\n' "$OUT" "$OUT" "$OUT" "$OUT" > "$OUT/manifest.json"

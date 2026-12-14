@@ -1,0 +1,80 @@
+#!/bin/sh
+# The firmware update path against the native_sim image, over a simulated transport (docs/mcumgr-sim.md).
+#
+#   tools/sim_update_test
+#
+# Builds the sim image twice with app/overlays/sim_mcumgr.conf (an SMP server with the image group over UDP on the loopback), once as
+# 0.1.0 (the running one) and once as 0.2.0 (the payload), wraps the second with imgtool, starts the first, and drives it with the mcumgr
+# command line tool the way the app's update does: echo, list, upload, list, test, reset, list again after the restart, erase.
+# What it cannot do (no MCUboot swap, no BLE transport, no rollback) is in docs/mcumgr-sim.md. Everything goes to ~/.cache/mf-build/sim-update.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$HERE")"
+OUT="${MF_OUT:-$HOME/.cache/mf-build}/sim-update"
+MCUMGR="${MCUMGR:-$HOME/go/bin/mcumgr}"
+PY="${MF_PY:-$HOME/ncs/venv-3.3.0/bin/python}"
+IMGTOOL="${MF_IMGTOOL:-${MF_WS:-$HOME/ncs/mf-ws335}/bootloader/mcuboot/scripts/imgtool.py}"
+SLOT1=0x69000          # native_sim's slot1_partition (zephyr/boards/native/native_sim/native_sim.dts)
+CONN="[127.0.0.1]:1337"
+fail=0
+pid=""
+
+mkdir -p "$OUT/run"
+cleanup() {
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null
+    wait 2>/dev/null
+}
+trap cleanup EXIT
+
+say() { echo "$1" | tee -a "$OUT/result.txt"; }
+check() {   # check <name> <command that must succeed>
+    name="$1"
+    shift
+    if "$@" > "$OUT/step.log" 2>&1; then say "ok    $name"; else say "FAIL  $name"; sed 's/^/        /' "$OUT/step.log"; fail=1; fi
+}
+smp() { "$MCUMGR" --conntype udp --connstring "$CONN" "$@"; }
+start() {   # start <exe> <extra args>: the simulated recorder, in the background, and wait until it answers
+    exe="$1"
+    shift
+    (cd "$OUT/run" && exec "$exe" -rt -no-color -flash=flash.bin -card=card.img -stop_at=300 "$@" > "sim.log" 2>&1) &
+    pid=$!
+    i=0
+    while [ "$i" -lt 100 ]; do
+        smp echo ready > /dev/null 2>&1 && return 0
+        i=$((i + 1))
+        sleep 0.1
+    done
+    return 1
+}
+listed() { smp image list > "$OUT/list.txt" 2>&1; cat "$OUT/list.txt"; }
+
+: > "$OUT/result.txt"
+check "build the running image (0.1.0)" sh -c "'$HERE/mfw' build -p always -b native_sim/native/64 -d '$OUT/build-0.1.0' texzel-fw/app -- '-DEXTRA_CONF_FILE=$ROOT/app/overlays/sim_mcumgr.conf' -DEXTRA_CFLAGS=-DCONFIG_FLASH_LOAD_OFFSET=0xc000 > '$OUT/build-0.1.0.log' 2>&1"
+printf 'CONFIG_MF_FW_VERSION="0.2.0"\n' > "$OUT/v0.2.0.conf"
+check "build the payload image (0.2.0)" sh -c "'$HERE/mfw' build -p always -b native_sim/native/64 -d '$OUT/build-0.2.0' texzel-fw/app -- '-DEXTRA_CONF_FILE=$ROOT/app/overlays/sim_mcumgr.conf;$OUT/v0.2.0.conf' -DEXTRA_CFLAGS=-DCONFIG_FLASH_LOAD_OFFSET=0xc000 > '$OUT/build-0.2.0.log' 2>&1"
+check "the two images carry different versions" sh -c "grep -qa 0.2.0 '$OUT/build-0.2.0/app/zephyr/zephyr.exe' && ! grep -qa '\"0.2.0\"' '$OUT/build-0.1.0/app/zephyr/zephyr.exe'"
+[ -f "$OUT/key.pem" ] || "$PY" "$IMGTOOL" keygen -k "$OUT/key.pem" -t ed25519
+check "wrap the payload with imgtool (MCUboot header, hash and signature)" "$PY" "$IMGTOOL" sign --header-size 0x200 --align 4 --slot-size "$SLOT1" --version 0.2.0 --pad-header -k "$OUT/key.pem" "$OUT/build-0.2.0/app/zephyr/zephyr.bin" "$OUT/new.bin"
+
+check "start the simulated recorder (0.1.0) and reach its SMP server over UDP" start "$OUT/build-0.1.0/app/zephyr/zephyr.exe" -flash_erase -card_fresh
+check "echo is answered" sh -c "'$MCUMGR' --conntype udp --connstring '$CONN' echo hello | grep -q hello"
+check "no second image is held yet" sh -c "! '$MCUMGR' --conntype udp --connstring '$CONN' image list | grep -q 'slot=1'"
+check "upload the wrapped 0.2.0 image" smp image upload "$OUT/new.bin"
+listed > /dev/null
+check "list shows it in slot 1, version 0.2.0, bootable, not pending" sh -c "grep -q 'slot=1' '$OUT/list.txt' && grep -q 'version: 0.2.0' '$OUT/list.txt' && grep -q 'bootable: true' '$OUT/list.txt' && ! grep -q pending '$OUT/list.txt'"
+hash="$(sed -n 's/^ *hash: //p' "$OUT/list.txt" | head -1)"
+check "the hash is the one imgtool put in the image" sh -c "[ -n '$hash' ] && '$PY' -c 'import sys; d=open(sys.argv[1],\"rb\").read(); sys.exit(0 if bytes.fromhex(sys.argv[2]) in d else 1)' '$OUT/new.bin' '$hash'"
+check "uploading the same image again is accepted and changes nothing" smp image upload "$OUT/new.bin"
+check "test marks it pending" sh -c "'$MCUMGR' --conntype udp --connstring '$CONN' image test '$hash' | grep -q pending"
+check "reset ends the simulated recorder (a reboot exits native_sim)" smp reset
+wait "$pid" 2>/dev/null
+pid=""
+check "start it again on the same flash" start "$OUT/build-0.1.0/app/zephyr/zephyr.exe"
+listed > /dev/null
+check "after the restart the image is still in slot 1 and pending" sh -c "grep -q 'slot=1' '$OUT/list.txt' && grep -q pending '$OUT/list.txt'"
+check "the log says the test swap was requested" grep -q "Swap type: test" "$OUT/run/sim.log"
+check "erase removes an unconfirmed image from slot 1" smp image erase
+listed > /dev/null
+check "and it is gone" sh -c "! grep -q 'slot=1' '$OUT/list.txt'"
+
+if [ "$fail" = 0 ]; then say "ALL OK"; else say "SOMETHING FAILED"; fi
+exit "$fail"

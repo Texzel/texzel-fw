@@ -1,0 +1,7 @@
+rsource "../brand/Kconfig.brand"
+
+mainmenu "$(MF_BRAND_NAME) firmware"
+
+rsource "../ports/zephyr/Kconfig"
+
+source "Kconfig.zephyr"

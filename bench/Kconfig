@@ -1,0 +1,22 @@
+rsource "../brand/Kconfig.brand"
+
+mainmenu "$(MF_BRAND_NAME) benchmark"
+
+rsource "../ports/zephyr/Kconfig"
+
+menu "$(MF_BRAND_NAME) benchmark"
+
+config MFB_SCALE_PERCENT
+	int "Length of the phases, in percent of the normal run"
+	default 100
+	range 1 100
+	help
+	  100 is the run a tester does (15 to 30 minutes, with the wait for a Bluetooth central). The native_sim test runs a short one.
+
+config MFB_FW_VERSION
+	string "Version the results file reports"
+	default "$(MF_BRAND_SLUG)-bench-0.1.0"
+
+endmenu
+
+source "Kconfig.zephyr"

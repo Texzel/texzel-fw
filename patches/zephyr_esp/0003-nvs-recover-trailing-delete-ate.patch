@@ -1,0 +1,24 @@
+texzel: NVS recovery misses a trailing delete entry (zephyr commit fe111defaf4b30048ea8bf6657e185b499246311, "fs: nvs: fix NVS recovery to handle
+trailing delete ATEs", Lingao Meng <menglingao@xiaomi.com>, Apache-2.0, 2026-02). The commit is against subsys/kvss/nvs/nvs.c; this is the same
+one line change in subsys/fs/nvs/nvs.c of the NCS tree.
+nvs_recover_last_ate() finds the newest valid entry of a sector by walking back from the end of the sector. It is used when the entry that closes a
+sector is invalid, which is what a power loss in the middle of closing a sector leaves. The walk stopped one entry early (ate_end_addr > data_end_addr),
+so a delete entry (len 0) in the last free slot of the sector, right where the data ends, was never seen, and the value it had deleted was read again
+after the restart. The walk now includes that entry, and stops at offset 0 of the sector so that it never reads before it.
+Test: tests/zephyr/nvs_recover (native_sim: the sector is filled, the delete takes the last slot, a torn close entry is written, NVS is mounted again).
+It fails without this patch and passes with it.
+When the NCS Zephyr has the commit, apply_patches reports this one as applied or unneeded.
+
+
+--- a/subsys/fs/nvs/nvs.c
++++ b/subsys/fs/nvs/nvs.c
+@@ -540,7 +540,8 @@
+ 	*addr -= ate_size;
+ 	ate_end_addr = *addr;
+ 	data_end_addr = *addr & ADDR_SECT_MASK;
+-	while (ate_end_addr > data_end_addr) {
++	/* texzel (zephyr fe111def): scan the ate at data_end_addr too, it can be a delete ate (len 0) that follows the last data */
++	while ((ate_end_addr >= data_end_addr) && (ate_end_addr & ADDR_OFFS_MASK) != 0U) {
+ 		rc = nvs_flash_ate_rd(fs, ate_end_addr, &end_ate);
+ 		if (rc) {
+ 			return rc;

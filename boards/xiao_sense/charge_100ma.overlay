@@ -1,0 +1,12 @@
+/*
+ * MF_CHARGE=100 tools/mfb dk2: charge at 100 mA instead of 50 mA. Only for a cell of 400 mAh or more.
+ * P0.13 low selects 100 mA, an input selects 50 mA (Seeed's wiki). Never drive it high. 100 mA is the most that this charger gives.
+ */
+&gpio0 {
+	charge_current {
+		gpio-hog;
+		gpios = <13 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "charge-100ma";
+	};
+};

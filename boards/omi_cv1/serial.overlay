@@ -1,0 +1,15 @@
+/* The console on the USB port: a CDC ACM serial port on the nRF5340's USB device (what Zephyr's cdc-acm-console snippet does, which a
+ * sysbuild image cannot take as an option). */
+/ {
+	chosen {
+		zephyr,console = &bench_cdc_acm_uart;
+	};
+};
+
+zephyr_udc0: &usbd {
+	status = "okay";
+
+	bench_cdc_acm_uart: bench_cdc_acm_uart {
+		compatible = "zephyr,cdc-acm-uart";
+	};
+};

@@ -1,0 +1,75 @@
+Texzel firmware
+Copyright (c) 2026 Sajid Ahamed
+
+Texzel firmware is licensed under the Apache License, Version 2.0 (LICENSE). The name Texzel and the logo follow TRADEMARKS.md. They are not open licensed.
+Contributions are accepted under the CLA (CLA.md). Other software that the firmware uses is listed in THIRD_PARTY_NOTICES.md and CREDITS.md.
+The patches in patches/ change Apache 2.0 files and stay Apache 2.0.
+
+Texzel was built and rebased on the work of Omi and of an earlier fork of Omi. The MIT notices that the law requires are in items 1 and 5.
+
+This repository includes ideas and small pieces of code from other projects. Their licences are kept here.
+
+1. Omi (https://github.com/BasedHardware/omi), MIT licence, Copyright (c) the Omi authors. The full MIT text is in LICENSES/MIT-Omi.txt.
+   Used for the partition layout and the power off rules:
+     boards/omi_cv1/sysbuild/pm_static_stock.yml   the end of the application flash (littlefs 0xf6000, settings 0xfc000) follows upstream
+                                             tools/cv1/pinned-partitions.yml (commits d3a35f068 and 6a09d7cbb).
+     The power off rules: wait for the button to be released, then arm the wake under an interrupt lock just before System OFF
+     (upstream commits cb00122c2, f70464b5f, 031fac328, eca55ba8f). The code here is written for this firmware; the rule is Omi's.
+
+   Used from commit cb00122c2 (the code is written for this firmware, the rules are Omi's):
+     core/mf_store.c (mf_store_poll_card)   a card that does not mount is tried again after 1 s, then 2, 4 and so on up to 60 s.
+     core/mf_battery_guard.c                a critical battery needs 3 low readings in a row and never powers off while charging;
+                                            a failed reading counts for nothing (omi/firmware/omi/src/lib/core/battery_guard.c).
+   Used for the sleeping microphone (the CV1's T5838 acoustic wake; the register write code is written again here from the TDK datasheet DS-000383, the decision
+   is new):
+     ports/zephyr/mf_audio_dmic.c (the HAS_AAD part)   the unlock sequence of five writes, the symbol widths (pilot of 10 clock cycles, 60 guard cycles, 100 kHz),
+                                            the 2.0 kHz filter corner, the way of parking PDMCLK and THSEL high during the sleep, and the need to disable the PDM
+                                            peripheral before the pins are written, are those of omi/firmware/omi/src/t5838_aad.c and mic.c. Omi's file says it
+                                            follows a driver by Irnas and Brilliant Labs (the register write protocol), which is not copied here.
+     core/mf_micsleep.c                     the idea of sleeping only after a quiet time, of backing off after wakes that held no sound, of giving up on a
+                                            WAKE pin that is high at once, and of never leaving the microphone dead after a failed restart is from
+                                            omi/firmware/omi/src/lib/core/mic_aad_fsm.c. The rules and the code are written for this firmware.
+   The MIT notice of Omi: "Copyright (c) the Omi authors. Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+   and associated documentation files, to deal in the software without restriction, subject to the copyright notice and this permission notice being
+   included in all copies or substantial portions of the software. The software is provided as is, without warranty of any kind." The full text is in
+   LICENSES/MIT-Omi.txt.
+
+2. Omi files under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Their notices stay with the code that follows them:
+     patches/mcuboot/0006-release-sd-card-before-boot.patch
+         The sequence (power the card, initialise it, release it, before the bootloader reads the second image slot) is that of
+         omi/firmware/omi/src/mcuboot_boot_zephyr.c, which carries "Copyright (c) 2012-2014 Wind River Systems, Inc.,
+         Copyright (c) 2020 Arm Limited, Copyright (c) 2021-2023 Nordic Semiconductor ASA" and the Apache 2.0 header.
+     patches/zephyr/0001-sdhc-spi-cmd12-shifted-reply.patch and patches/zephyr_esp/0001-sdhc-spi-cmd12-shifted-reply.patch
+         The decoding of a CMD12 reply that starts inside a byte is that of omi/firmware/omi/src/sdfix/sdhc_spi_cmd12_fix.c (Omi commit
+         db909cf58), a copy of Zephyr's drivers/sdhc/sdhc_spi.c ("Copyright 2022,2024 NXP", SPDX Apache-2.0), applied here as a patch to Zephyr's own
+         file. The patch keeps the SPDX line of the file it changes.
+
+   (The files patches/mcuboot/* named below were removed from the tree with the own bootloader of the retired Secure mode. They stay at the git tag
+   archive/secure-mode-2026-11, with their licence notes.)
+
+3. Seeed Studio (Apache License 2.0). Seeed code IS used, in three places.
+   a. patches/mcuboot/0001 to 0005 are Seeed's five MCUboot patches for the reSpeaker Clip bootloader. They are copied from the reSpeaker_Clip module
+      (https://github.com/Seeed-Studio/reSpeaker_Clip, tag v0.1.5, folder patches/mcuboot). The list is in patches/mcuboot/manifest. Two of them carry
+      a copyright line: 0002 has "Copyright (c) 2025 Seeed Technology Co., Ltd." and 0004 has "Copyright (c) 2024 Clip". The patches keep those lines and
+      their Apache 2.0 licence. They change Apache 2.0 files of MCUboot. patches/mcuboot/0006 to 0008 are not Seeed's (see items 2 and 4).
+   b. boards/respeaker_clip builds on Seeed's reSpeaker_Clip module (Apache 2.0), which west.yml pulls in at build time. The module brings the Opus 1.6.1
+      sources (BSD 3 clause, the notice is in THIRD_PARTY_NOTICES.md). They are built into every image. They are not copied into this repository.
+   c. The Seeed wiki (https://wiki.seeedstudio.com/XIAO_BLE/) is GPL 3.0. No text or code of it is copied. Only facts about the XIAO nRF52840 are used,
+      with the page as the source: P0.14 (READ_BAT) must stay low, P0.13 sets the charge current, P1.10 powers the microphone (boards/xiao_sense/README.md).
+
+4. Zephyr, MCUboot and the nRF Connect SDK are Apache 2.0, with parts under LicenseRef-Nordic-5-Clause (Nordic chips only). The method of
+   suspending the XIAO's QSPI flash follows zephyr PR 109278 (Apache 2.0); no code of it is copied.
+   patches/zephyr/0002 and patches/zephyr_esp/0002 are zephyr PR 122108 as it was merged (Apache 2.0, "Signed-off-by: Johan Hedberg" and
+   "David Brown", kept in the patch file). patches/mcuboot/0007 is the one line candidate of mcuboot issue 3009 (Apache 2.0).
+   patches/zephyr/0003 is zephyr PR 111314 as it was merged (Apache 2.0, "Signed-off-by: Anas Nashif", kept in the patch file).
+   patches/zephyr/0004 and patches/zephyr_esp/0003 are zephyr commit fe111def (Apache 2.0, Lingao Meng, named in the patch file), written for
+   subsys/fs/nvs/nvs.c. patches/mcuboot/0008 is mcuboot PR 2997 and PR 3013 (Apache 2.0, Jamie McCrae of Nordic Semiconductor ASA and David Brown), rewritten against the
+   older bootutil of the NCS tree. No code under LicenseRef-Nordic-5-Clause was copied, and none goes into the ESP32-S3 build.
+
+5. The earlier fork of Omi (https://github.com/simplee-labs/memrii), MIT licence, Copyright (c) 2026 memrii contributors. The firmware began as a rebase of
+   Omi and of this fork. It has since been rebuilt, and where a part of their work remains it is credited in items 1 and 2. The MIT permission notice is the same
+   as the one for Omi in item 1: "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+   files, to deal in the software without restriction, subject to the copyright notice and this permission notice being included in all copies or substantial
+   portions of the software. The software is provided as is, without warranty of any kind."
+
+6. Opus (BSD 3 clause) and the Nordic Semiconductor licence (LicenseRef-Nordic-5-Clause): the notice texts that go with binary images are in THIRD_PARTY_NOTICES.md.

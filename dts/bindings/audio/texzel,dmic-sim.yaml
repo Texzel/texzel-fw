@@ -1,0 +1,11 @@
+# Copyright (c) Texzel
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  A DMIC device for native_sim that stands in for the ESP32-S3 I2S receiver: the same DMIC API, the same plan and the same
+  conversion to 16 bit PCM (drivers/dmic), with a timer in place of the DMA channel and recorded DMA buffers (the application
+  of the test hands them over with esp32_dmic_sim_source()) in place of the microphone.
+
+compatible: "texzel,dmic-sim"
+
+include: [base.yaml, "texzel,dmic-common.yaml"]

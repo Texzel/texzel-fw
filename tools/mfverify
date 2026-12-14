@@ -1,0 +1,74 @@
+#!/bin/sh
+# The full check: the host suite, every Twister suite on native_sim, and every image compiles
+# (native_sim, DK2, DK1, CV1, Clip, and the three ESP32-S3 boards). There is one mode (docs/firmware-modes.md). Sealed audio is covered by the host ctest (hpke, seal, sec, store_seal, sec10_ref against the Python reference), the app suite of Twister (sealed round trip, signed commands, replay, wipe refused) and release-config (MF_SEAL and the debug port lock on the nRF boards, off on the ESP32 ones). Prints one line per step and a summary; exit status 1 if any step failed.
+#   tools/mfverify            everything
+#   tools/mfverify host       only the host suite
+#   tools/mfverify twister    only Twister
+#   tools/mfverify images     only the image builds and the checks on them
+#   tools/mfverify update     only the signed image and stock bootloader checks (tools/bootsim and tools/tests/test_update_images.py with the stock bootloader layouts)
+# Logs go to ~/.cache/mf-build/verify/ (never /tmp).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$HERE")"
+OUT="${MF_OUT:-$HOME/.cache/mf-build}"
+LOG="$OUT/verify"
+PY="${MF_PY:-$HOME/ncs/venv-3.3.0/bin/python}"
+what="${1:-all}"
+mkdir -p "$LOG"
+fail=0
+
+step() {
+    name="$1"
+    shift
+    if "$@" > "$LOG/$name.log" 2>&1; then
+        echo "ok    $name"
+    else
+        echo "FAIL  $name   (see $LOG/$name.log)"
+        fail=1
+    fi
+}
+
+if [ "$what" = all ] || [ "$what" = host ]; then
+    step host-configure cmake -S "$ROOT" -B "$OUT/host" -G Ninja
+    step host-build cmake --build "$OUT/host"
+    step host-ctest ctest --test-dir "$OUT/host" --output-on-failure
+    grep -h "tests passed" "$LOG/host-ctest.log"
+fi
+if [ "$what" = all ] || [ "$what" = twister ]; then
+    step twister "$HERE/mfw" twister -T texzel-fw/tests/zephyr -p native_sim/native/64 --outdir "$OUT/twister" --clobber-output
+    grep -h "test cases\|test configurations passed" "$LOG/twister.log"
+fi
+if [ "$what" = all ] || [ "$what" = images ]; then
+    # one build per image, in one folder each, no flavours
+    for image in sim dk2 dk1 cv1 clip esp32s3 esp32s3_i2s esp32s3_pdm; do
+        step "build-$image" "$HERE/mfb" "$image"
+    done
+    # a release image has no diagnostics service and has the pairing options (stored bonds, private address, secure connections only). The nRF images also hold the debug port lock,
+    # no bootloader of ours, and (CV1, Clip) the stock layout.
+    step release-config "$HERE/check_release_config" dk2 dk1 cv1 clip esp32s3 esp32s3_i2s esp32s3_pdm
+    # the signed image of the CV1 and the Clip fits both slots of the stock bootloader with headroom (overwrite only, one trailer sector)
+    step ota-fit "$PY" "$HERE/check_ota_fit.py" cv1 clip
+    # tools/check_ota_fit.py and tools/update_ble refuse what the recorder would refuse, and send nothing without --run
+    step ota "$PY" -m unittest discover -s "$HERE/tests" -p "test_ota.py"
+    # a CV1 or Clip must fit the stock bootloader (partition map, overwrite only, sample key, no bootloader in the build): tools/check_stock_layout.py on the real builds, one fault at a time
+    step stock "$PY" -m unittest discover -s "$HERE/tests" -p "test_stock.py"
+    # each build embeds its profile id and the hash of the profile file, and the board overlay agrees with the profile's clusters (tools/check_profile). A profile file that the
+    # server has not committed yet is not a failure. tools/tests/test_profile.py runs the check on made up builds.
+    step profile "$HERE/check_profile" dk2 dk1 cv1 clip esp32s3 esp32s3_i2s esp32s3_pdm
+    step profile-test "$PY" -m unittest discover -s "$HERE/tests" -p "test_profile.py"
+    # The build number of the image header: stable +0, beta +N, so a beta and a stable release of the same X.Y.Z are two images (tools/fw_version.py, RELEASING.md)
+    step fw-version "$PY" -m unittest discover -s "$HERE/tests" -p "test_fw_version.py"
+    # what the builds of the XIAO nRF52840 (DK1, DK2) say about the microphone rail, P0.14, the charge status pin and the flash
+    step board-dts "$PY" -m unittest discover -s "$HERE/tests" -p "test_board_dts.py"
+fi
+# This step runs after the image builds, because update-images reads the signed images the CV1 and Clip builds leave behind.
+if [ "$what" = all ] || [ "$what" = update ]; then
+    # signed images and MCUboot's own bootutil code in a flash simulator, on the two stock bootloaders (tools/bootsim, docs/update-tests.md). The first run fetches and builds it.
+    step bootsim-build "$HERE/bootsim/build"
+    step update-images "$PY" -m unittest discover -s "$HERE/tests" -p "test_update_images.py"
+    # the sdhc_spi CMD12 fix (patches/zephyr) as far as a computer can show it
+    step sdhc-cmd12 "$PY" -m unittest discover -s "$HERE/tests" -p "test_sdhc_cmd12.py"
+    # the MCUmgr serial length fix (CVE-2026-18747, patches/zephyr/0005) is in the workspace and the function refuses the 7 byte frame
+    step mcumgr-serial "$PY" -m unittest discover -s "$HERE/tests" -p "test_mcumgr_serial.py"
+fi
+[ "$fail" = 0 ] && echo "ALL OK" || echo "SOMETHING FAILED"
+exit "$fail"

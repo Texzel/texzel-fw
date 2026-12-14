@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Send a signed firmware image to a CV1 or a Clip over Bluetooth with mcumgr (docs/ota-ble.md). THE OWNER RUNS THIS, for deploy and for the hardware tests.
+
+    tools/update_ble <board> <signed image>                   check the image and print the commands, send nothing (the default)
+    tools/update_ble <board> <signed image> --run --peer NAME   check, ask once, then upload, mark for the next start and restart
+    board: cv1 or clip.   image: zephyr.signed.bin of tools/mfb <board> (the build signs it, there is nothing to sign here)
+
+Options:  --peer NAME     the recorder's advertised name (mcumgr peer_name). Without it the tool prints the commands with a placeholder.
+          --ctlr hci0     the Bluetooth controller of this computer (default hci0)
+          --floor X.Y.Z   the version floor of the recorder (fw_floor of its capability record): an image below it is refused
+          --running X.Y.Z the version that runs on the recorder: an image below it is refused
+          --yes           do not ask for the board name (for a script)
+
+What it checks, in this order, and refuses (exit 1, nothing sent) when a check fails:
+  1. the MCUboot header: the magic 0x96f3b83d (little endian) and the version (offset 20: major u8, minor u8, revision u16 little endian);
+  2. the length of the signed part: header size + image size + protected TLV size, then the TLV info of the unprotected area (magic 0x6907, its length includes the 4 bytes of the info);
+  3. the version against the minimum of the firmware (MF_UPDATE_MIN_VERSION in core/mf_update.h), the floor and the running version when they are given;
+  4. the size against the slot of the board (the smaller of the two slots, less one sector for the trailer of the overwrite only bootloader);
+  5. the board: the board must be cv1 or clip, and the image must not sit in the build folder of another board.
+It prints the SHA-256 of the signed bytes (from offset 0 to the end of the unprotected TLV area, not the padded rest of the file). The server puts that hash in the signed
+update_mode command, field "sha256". The recorder refuses an image whose slot hash differs (SMP rc 261).
+
+Before this: the signed update_mode command with target ble opens the SMP service for ten minutes, and the computer must be bonded with the recorder (an authenticated link,
+docs/ota-ble.md). Without both, the recorder answers "access denied" and nothing is installed. The firmware repeats every check. This tool holds no key and handles no key."""
+
+import argparse
+import hashlib
+import os
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+MAGIC = 0x96F3B83D
+TLV_INFO = 0x6907
+TLV_SHA256 = 0x10
+TRAILER = 0x1000  # one 4 KiB sector: the stock bootloader is overwrite only, so there is no swap area
+MCUMGR = os.environ.get("MF_MCUMGR", "mcumgr")
+# The application slots of the stock partition maps (docs/stock-bootloaders.md, tools/check_stock_layout.py): the smaller of the two slots is what an image may fill.
+BOARDS = {
+    "cv1": {"primary": 0xF0000, "secondary": 0xF0000},
+    "clip": {"primary": 0xEA000, "secondary": 0xF0000},
+}
+KNOWN_FOLDERS = ("sim", "dk1", "dk2", "cv1", "clip", "esp32s3", "esp32s3_i2s", "esp32s3_pdm")
+
+
+class Refused(Exception):
+    pass
+
+
+def vstr(v: tuple) -> str:
+    return ".".join(str(x) for x in v)
+
+
+def parse_version(text: str) -> tuple:
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\+\d+)?", text.strip())
+    if not m:
+        raise Refused(f"'{text}' is not a version x.y.z")
+    return tuple(int(x) for x in m.groups())
+
+
+def min_version() -> tuple:
+    """The oldest version the firmware takes (MF_UPDATE_MIN_VERSION): one number for the firmware and this tool."""
+    m = re.search(r'^#define MF_UPDATE_MIN_VERSION "(\d+)\.(\d+)\.(\d+)"', (ROOT / "core" / "mf_update.h").read_text(), re.M)
+    if not m:
+        raise Refused("core/mf_update.h has no MF_UPDATE_MIN_VERSION")
+    return tuple(int(x) for x in m.groups())
+
+
+def inspect(data: bytes) -> dict:
+    """The header, the version, the length of the signed part and the hashes of a signed MCUboot image. Raises Refused for a file that is not one."""
+    if len(data) < 32:
+        raise Refused("the file is shorter than an MCUboot header")
+    magic, _load, hdr, prot, size = struct.unpack("<IIHHI", data[:16])
+    if magic != MAGIC:
+        raise Refused(f"the file does not start with the MCUboot magic 0x96f3b83d (it has {magic:#010x}). It is not a signed image")
+    major, minor, rev = data[20], data[21], struct.unpack("<H", data[22:24])[0]
+    body = hdr + size + prot
+    if body + 4 > len(data):
+        raise Refused("the file ends before its TLV area: it is cut short")
+    tlv_magic, tlv_tot = struct.unpack("<HH", data[body : body + 4])
+    if tlv_magic != TLV_INFO:
+        raise Refused(f"no TLV info (0x6907) at offset {body}: the image is not signed, or it is damaged")
+    total = body + tlv_tot
+    if tlv_tot < 4 or total > len(data):
+        raise Refused(f"the signed part ends at {total}, past the end of the file ({len(data)} bytes): it is cut short")
+    image_hash = None
+    pos = body + 4
+    while pos + 4 <= total:
+        t, _pad, ln = struct.unpack("<BBH", data[pos : pos + 4])
+        if t == TLV_SHA256 and ln == 32:
+            image_hash = data[pos + 4 : pos + 36]
+        pos += 4 + ln
+    return {
+        "version": (major, minor, rev),
+        "total": total,
+        "file_size": len(data),
+        "sha256": hashlib.sha256(data[:total]).hexdigest(),  # the hash of the signed command (field "sha256")
+        "image_hash": image_hash.hex() if image_hash else None,  # the hash that `mcumgr image test` takes
+    }
+
+
+def usable(board: str) -> int:
+    s = BOARDS[board]
+    return min(s["primary"], s["secondary"]) - TRAILER
+
+
+def check(board: str, path: Path, data: bytes, floor: tuple | None = None, running: tuple | None = None) -> dict:
+    if board not in BOARDS:
+        raise Refused(f"the board {board} has no update door in the application (only cv1 and clip). The DK1 and DK2 update through the UF2 bootloader")
+    for part in path.resolve().parts[:-1]:
+        if part in KNOWN_FOLDERS and part != board:
+            raise Refused(f"the file is in the build folder of {part}, not of {board}")
+    info = inspect(data)
+    ver = info["version"]
+    if ver < min_version():
+        raise Refused(f"the image is {vstr(ver)}. The firmware takes nothing below {vstr(min_version())} (MF_UPDATE_MIN_VERSION)")
+    if floor is not None and ver < floor:
+        raise Refused(f"the image is {vstr(ver)}, below the floor {vstr(floor)} of this recorder")
+    if running is not None and ver < running:
+        raise Refused(f"the image is {vstr(ver)} and the recorder runs {vstr(running)}: an older image is never put on a recorder")
+    room = usable(board)
+    if info["total"] > room:
+        raise Refused(f"the image is {info['total']} bytes. The slots of the {board} allow {room} (one sector kept for the trailer). It is {info['total'] - room} bytes too large")
+    return info
+
+
+def ble_cmd(a, *args: str) -> list:
+    if a.serial:
+        return [MCUMGR, "--conntype", "serial", "--connstring", f"dev={a.serial},baud=115200", "-t", "120", *args]
+    return [MCUMGR, "--conntype", "ble", "--connstring", f"ctlr_name={a.ctlr},peer_name={a.peer or '<advertised name>'}", "-t", "120", *args]
+
+
+def parse_image_list(text: str) -> list:
+    """The slots that `mcumgr image list` prints: image, slot, version, hash."""
+    out, cur = [], {}
+    for line in text.splitlines():
+        m = re.match(r"\s*image=(\d+) slot=(\d+)", line)
+        if m:
+            cur = {"image": int(m.group(1)), "slot": int(m.group(2)), "version": "", "hash": ""}
+            out.append(cur)
+            continue
+        m = re.match(r"\s*(version|hash):\s*(\S+)", line)
+        if m and cur:
+            cur[m.group(1)] = m.group(2)
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(usage="tools/update_ble <board> <signed image> [--peer NAME] [--floor X.Y.Z] [--running X.Y.Z] [--run]")
+    ap.add_argument("board")
+    ap.add_argument("image")
+    ap.add_argument("--peer")
+    ap.add_argument("--serial", help="the USB CDC port of the recorder (for example /dev/ttyACM0): send over the cable, with the signed update_mode usb window open")
+    ap.add_argument("--ctlr", default="hci0")
+    ap.add_argument("--floor")
+    ap.add_argument("--running")
+    ap.add_argument("--run", action="store_true")
+    ap.add_argument("--yes", action="store_true")
+    a = ap.parse_args(argv)
+    board, image = a.board, Path(a.image)
+
+    def stop(msg: str) -> int:
+        print(f"update_ble: REFUSED: {msg}\nNothing was sent to the recorder.", file=sys.stderr)
+        return 1
+
+    try:
+        if not image.is_file():
+            raise Refused(f"no file {image}")
+        data = image.read_bytes()
+        info = check(board, image, data, parse_version(a.floor) if a.floor else None, parse_version(a.running) if a.running else None)
+    except Refused as e:
+        return stop(str(e))
+    print(f"image {image.name}: version {vstr(info['version'])}, signed part {info['total']} bytes of a file of {info['file_size']}")
+    print(f"fits the slots of the {board} ({info['total']} of {usable(board)} bytes)")
+    print(f"sha256 for the signed update_mode command: {info['sha256']}")
+    steps = [
+        ble_cmd(a, "image", "list"),
+        ble_cmd(a, "image", "upload", str(image)),
+        ble_cmd(a, "image", "list"),
+        ble_cmd(a, "image", "test", info["image_hash"] or "<hash of the new image>"),
+        ble_cmd(a, "reset"),
+    ]
+    print("\nthe steps (the recorder's SMP window must be open and this computer bonded):")
+    for i, s in enumerate(steps, 1):
+        print(f"  {i}. {' '.join(shlex.quote(x) for x in s)}")
+    if not a.run:
+        print("\nNothing was sent. Add --run and --peer NAME to send these (docs/ota-ble.md).")
+        return 0
+    if not a.peer and not a.serial:
+        return stop("--run needs --peer NAME (the name the recorder advertises) or --serial DEV (its USB port)")
+    if shutil.which(MCUMGR) is None:
+        return stop(f"{MCUMGR} is not installed (go install github.com/apache/mynewt-mcumgr-cli/mcumgr@latest)")
+    if not a.yes:
+        print(f"\nThe recorder {a.peer or a.serial} must be a {board}, on its charger, with the SMP window open. Type the word {board} to go on.")
+        if input().strip() != board:
+            return stop("stopped, nothing was sent")
+
+    def run(cmd):
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        sys.stdout.write(r.stdout)
+        if r.returncode != 0:
+            raise Refused(f"{' '.join(cmd[-3:])} failed (exit {r.returncode}): {r.stderr.strip()}. A recorder that is not bonded, or whose window is shut, answers 'access denied'")
+        return r.stdout
+
+    try:
+        before = parse_image_list(run(steps[0]))
+        active = [s for s in before if s["slot"] == 0 and s["image"] == 0]
+        if not active:
+            raise Refused("the recorder reports no image in slot 0")
+        if active[0]["version"] and info["version"] < parse_version(active[0]["version"]):
+            raise Refused(f"the image is {vstr(info['version'])} and the recorder runs {active[0]['version']}: an older image is never put on a recorder")
+        run(steps[1])
+        after = parse_image_list(run(steps[2]))
+        new = [s for s in after if s["slot"] == 1 and s["image"] == 0 and s["hash"]]
+        if not new:
+            raise Refused("after the upload the recorder shows no image in its second slot. The old image still runs. Try again")
+        if info["image_hash"] is not None and new[0]["hash"].lower() != info["image_hash"]:
+            raise Refused("the image in the second slot is not the file: the upload was damaged. The old image still runs. Try again")
+        run(ble_cmd(a, "image", "test", new[0]["hash"]))
+        run(steps[4])
+    except Refused as e:
+        return stop(str(e))
+    print("\nsent. The recorder restarts and the bootloader copies the new image over the old one (overwrite only, about a minute, keep it on the charger).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

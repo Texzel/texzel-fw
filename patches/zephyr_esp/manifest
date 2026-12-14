@@ -1,0 +1,12 @@
+# The same sdhc_spi fix for the ESP32-S3 workspace (upstream Zephyr v4.3.2). The patch file is a copy of patches/zephyr/0001: keep them equal
+# (tools/tests/test_sdhc_cmd12.py checks it). See patches/zephyr/manifest.
+workspace=esp
+path=zephyr
+revision=28af05ca658cbacf745fd5b099566311c58ccb1d
+patch=0001-sdhc-spi-cmd12-shifted-reply.patch|drivers/sdhc/sdhc_spi.c|
+# 0002 is the same as patches/zephyr/0002 (zephyr PR 122108): the ESP32 HCI driver returns -ETIMEDOUT after 2 s without a controller credit,
+# which made the old host assert.
+patch=0002-bt-host-disconnect-after-tx-failure.patch|subsys/bluetooth/host/conn.c|
+# 0003 is the same as patches/zephyr/0004 (zephyr fe111def): NVS recovery missed a delete entry in the last slot of a sector. Zephyr v4.3.2 already has
+# PR 111314 (the settings NUL store), so there is no counterpart of patches/zephyr/0003 here.
+patch=0003-nvs-recover-trailing-delete-ate.patch|subsys/fs/nvs/nvs.c|	while (ate_end_addr > data_end_addr) {

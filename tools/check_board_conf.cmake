@@ -1,0 +1,42 @@
+# Run with: cmake -DROOT=<repo root> -P check_board_conf.cmake
+# Every board sets the preferred connection parameters. The stack's defaults (supervision timeout 420 ms, latency 0) dropped
+# links on a short radio gap. The timeout is in units of 10 ms and the latency counts connection events; Bluetooth needs
+#   timeout > (1 + latency) * 2 * the longest connection interval
+# and the interval is the stack's default maximum, 40 units of 1.25 ms = 50 ms.
+set(MAX_INTERVAL_MS 50)
+foreach(board xiao_sense omi_cv1 respeaker_clip xiao_esp32s3 esp32s3_i2s esp32s3_pdm)
+    file(READ ${ROOT}/boards/${board}/mf.conf conf)
+    # The advertised name comes from the brand source through ports/zephyr/Kconfig, never from a board.
+    if(conf MATCHES "(^|\n)CONFIG_BT_DEVICE_NAME")
+        message(FATAL_ERROR "boards/${board}/mf.conf sets CONFIG_BT_DEVICE_NAME; the name comes from brand/brand.json (ports/zephyr/Kconfig)")
+    endif()
+    # The microphone's gain (ports/zephyr/mf_audio_dmic.c): the peripheral's register value, 0x28 is 0 dB, 0.5 dB a step, 0x50 is the top.
+    if(EXISTS ${ROOT}/boards/${board}/mf.overlay)
+        file(READ ${ROOT}/boards/${board}/mf.overlay overlay)
+        if(overlay MATCHES "mic-gain = <(0x[0-9A-Fa-f]+|[0-9]+)>")
+            set(gain_text "${CMAKE_MATCH_1}")
+            math(EXPR gain "${gain_text}")
+            if(gain GREATER 80)
+                message(FATAL_ERROR "boards/${board}/mf.overlay: mic-gain ${gain_text} is above 0x50, the top of the peripheral's gain")
+            endif()
+        endif()
+    endif()
+    string(REGEX MATCH "CONFIG_BT_PERIPHERAL_PREF_TIMEOUT=([0-9]+)" _ "${conf}")
+    set(timeout "${CMAKE_MATCH_1}")
+    string(REGEX MATCH "CONFIG_BT_PERIPHERAL_PREF_LATENCY=([0-9]+)" _ "${conf}")
+    set(latency "${CMAKE_MATCH_1}")
+    if(timeout STREQUAL "" OR latency STREQUAL "")
+        message(FATAL_ERROR "boards/${board}/mf.conf sets no CONFIG_BT_PERIPHERAL_PREF_TIMEOUT and _LATENCY")
+    endif()
+    math(EXPR timeout_ms "${timeout} * 10")
+    math(EXPR need_ms "(1 + ${latency}) * 2 * ${MAX_INTERVAL_MS}")
+    if(timeout_ms LESS 2000)
+        message(FATAL_ERROR "boards/${board}/mf.conf: supervision timeout ${timeout_ms} ms is too short to ride out a radio gap (2 s at least)")
+    endif()
+    if(NOT timeout_ms GREATER need_ms)
+        message(FATAL_ERROR "boards/${board}/mf.conf: timeout ${timeout_ms} ms must be above ${need_ms} ms for latency ${latency}")
+    endif()
+    if(latency GREATER 8)
+        message(FATAL_ERROR "boards/${board}/mf.conf: latency ${latency} would make a command wait too long")
+    endif()
+endforeach()

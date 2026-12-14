@@ -1,0 +1,36 @@
+#!/bin/sh
+# Builds mfbootsim (MCUboot's simulator on the Texzel layouts) once per MCUboot configuration (docs/update-tests.md):
+#   tools/bootsim/build              both
+#   tools/bootsim/build cv1stock    one of cv1stock, clipstock
+# The configuration is compiled into MCUboot, so there is one binary per board family, named after the board:
+#   cv1stock   overwrite only, two images, RSA-2048, software downgrade prevention: the bootloader the CV1 ships with (docs/stock-bootloaders.md)
+#   clipstock  overwrite only, two images, RSA-2048, Seeed's unequal slots: the bootloader the Clip ships with 
+# MCUBOOT_MAX_IMG_SECTORS follows the board (CONFIG_BOOT_MAX_IMG_SECTORS 256 on both nRF5340 boards; 512 for the 336 sectors of an ESP32-S3 slot).
+# Binaries go to $MF_OUT/bootsim/bin (default ~/.cache/mf-build/bootsim/bin), cargo's work to $MF_OUT/bootsim/target-<name>. The Rust toolchain is
+# the system's (rustup, https://rustup.rs, installs it under ~/.cargo); the crates come from crates.io the first time.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="${MF_OUT:-$HOME/.cache/mf-build}/bootsim"
+one="${1:-all}"
+"$HERE/setup" || exit $?
+mkdir -p "$OUT/bin"
+fail=0
+
+build() {   # build <name> <features> <max image sectors> <extra C defines>
+    name="$1"
+    [ "$one" = all ] || [ "$one" = "$name" ] || return 0
+    if MF_BOOTSIM_MAX_IMG_SECTORS="$3" MF_BOOTSIM_DEFINES="$4" CARGO_TARGET_DIR="$OUT/target-$name" \
+        cargo build --release --manifest-path "$HERE/Cargo.toml" --features "$2" 2> "$OUT/build-$name.log"; then
+        cp "$OUT/target-$name/release/mfbootsim" "$OUT/bin/mfbootsim-$name"
+        echo "ok    mfbootsim-$name"
+    else
+        echo "FAIL  mfbootsim-$name   (see $OUT/build-$name.log)"
+        fail=1
+    fi
+}
+
+# NCS's bootutil needs two names its Zephyr build supplies: __weak, and the network core image number, which is -1 here: the simulator runs the network
+# core's image as a plain second image (the version check NCS skips for it, the reset vector check and the PCD hand over to the radio need the SoC).
+NCS="__weak=__attribute__((weak)),CONFIG_MCUBOOT_NETWORK_CORE_IMAGE_NUMBER=-1,CONFIG_MCUBOOT_MCUBOOT_IMAGE_NUMBER=-1,CONFIG_NCS_MCUBOOT_IMG_VALIDATE_ATTEMPT_COUNT=1,MCUBOOT_DOWNGRADE_PREVENTION_SECURITY_COUNTER=0"
+build cv1stock sig-rsa,overwrite-only,multiimage,validate-primary-slot,downgrade-prevention 256 "$NCS"
+build clipstock sig-rsa,overwrite-only,multiimage,validate-primary-slot 256 "$NCS"
+exit "$fail"

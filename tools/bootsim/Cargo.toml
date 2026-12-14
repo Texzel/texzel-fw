@@ -1,0 +1,33 @@
+[package]
+name = "mfbootsim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "MCUboot's simulator (the real bootutil C code) on the Texzel partition layouts, driven from the command line. See docs/update-tests.md."
+
+[workspace]
+
+[features]
+default = []
+# The build profile is MCUboot's own configuration, fixed when the code is compiled (tools/bootsim/build makes one binary per board).
+sig-rsa = ["mcuboot-sys/sig-rsa"]
+# ECDSA P-256, as the CV1 and the Clip are built (tools/bootsim/setup bakes the test trust key into keys.c)
+sig-ecdsa = ["mcuboot-sys/sig-ecdsa"]
+# the one time programmable security counter of the application core (nrf_nv_counters.c on the boards), see `--counter` of mfbootsim
+hw-rollback-protection = ["mcuboot-sys/hw-rollback-protection"]
+overwrite-only = ["mcuboot-sys/overwrite-only"]
+downgrade-prevention = ["mcuboot-sys/downgrade-prevention"]
+validate-primary-slot = ["mcuboot-sys/validate-primary-slot"]
+multiimage = ["mcuboot-sys/multiimage"]
+swap-move = ["mcuboot-sys/swap-move"]
+swap-offset = ["mcuboot-sys/swap-offset"]
+
+[dependencies]
+mcuboot-sys = { path = "mcuboot-view/sim/mcuboot-sys" }
+simflash = { path = "mcuboot-view/sim/simflash" }
+log = "0.4"
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+debug = false

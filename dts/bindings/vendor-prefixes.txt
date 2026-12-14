@@ -1,0 +1,2 @@
+texzel	Texzel (the wearable and its firmware)
+omi	Based Hardware (the Omi wearable)

@@ -1,0 +1,58 @@
+/*
+ * Seeed XIAO ESP32S3 Sense. What the Sense expansion board wires (Seeed's schematic):
+ *
+ *   microphone   PDM CLK GPIO42, PDM DATA GPIO41 (MSM261D3526H1CPM, SELECT to GND, left slot)
+ *   microSD      CS GPIO21, MOSI GPIO9, SCLK GPIO7, MISO GPIO8 (SPI2, in the board's own devicetree as disk "SD")
+ *   button       BOOT (GPIO0)
+ *
+ * The microphone is on the controller I2S0, which this overlay takes from the stock I2S driver for the DMIC driver of this module
+ * (drivers/dmic, binding texzel,esp32-i2s-dmic). The receiver's hardware filter turns the PDM stream into 16 bit samples; the PDM clock
+ * is 64 times the sample rate (1.024 MHz at 16 kHz), inside the 1 to 3.5 MHz the application asks for (ports/zephyr/mf_audio_dmic.c).
+ * The camera is switched off: it owns GDMA channel 2 (the one the microphone takes) and the camera pins, and the firmware never uses it.
+ * The user LED shares GPIO21 with the card's chip select, so only the BOOT button is wired as a user input. The board has no battery
+ * divider that Zephyr knows of.
+ */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&pinctrl {
+	i2s0_pdm: i2s0_pdm {
+		group1 {
+			pinmux = <I2S0_I_WS_GPIO42>,
+				 <I2S0_I_SD_GPIO41>;
+		};
+	};
+};
+
+/ {
+	aliases {
+		dmic0 = &i2s0;
+	};
+
+	zephyr,user {
+		button-gpios = <&gpio0 0 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;       /* BOOT */
+	};
+};
+
+&lcd_cam {
+	status = "disabled";
+};
+
+&i2c1 {
+	status = "disabled";
+};
+
+&dma {
+	status = "okay";
+};
+
+&i2s0 {
+	compatible = "texzel,esp32-i2s-dmic";
+	status = "okay";
+	pinctrl-0 = <&i2s0_pdm>;
+	pinctrl-names = "default";
+	dma-names = "rx";
+	dmas = <&dma 2>;
+	mode = "pdm";
+	mic-slot = "left";
+	pdm-downsample = <8>;
+};

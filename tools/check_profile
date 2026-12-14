@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Fail a build whose board and device profile disagree (docs/profiles.md).
+
+    tools/check_profile <image> [<image> ...]  [--profile-dir DIR] [--out DIR] [--require]
+
+For each image (dk1, dk2, cv1, clip, esp32s3, esp32s3_i2s, esp32s3_pdm) it reads the build in $MF_OUT (default ~/.cache/mf-build) and the profile file
+<profile dir>/<id>.json (MF_PROFILE_DIR, default devices/ of the texzel-proto west project, modules/texzel-proto in the workspace MF_WS; the id is in boards/profiles.txt) and checks:
+  1. the build embeds the id of boards/profiles.txt, and the SHA-256 of the profile file (CONFIG_MF_PROFILE, CONFIG_MF_PROFILE_HASH);
+  2. the hardware that the board overlay (zephyr.dts of the build) declares and the clusters of the profile agree:
+       display, camera, touch   A `display` cluster and no display in the overlay fails. A display in the overlay fails when the profile lists it in `absent` or nowhere,
+                                and only warns when the profile lists it in `unconfirmed` (nobody checked the hardware; an unconfirmed cluster never satisfies a requirement).
+       buttons                  a warning only (a board can have a button that the profile counts differently). Not led: the profile states the colours.
+A profile file that is not there is not a failure unless --require is given (the profile registry is the server's work): the build then carries the id and no hash, and
+the check says so. The profile file is a JSON object with "clusters" and "unconfirmed" (objects keyed by cluster name) and "absent" (a list of names). Lists of objects that have a "name" are read too.
+Exit status 1 when a check fails. Reads only; sends and writes nothing.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+ESP = {"esp32s3", "esp32s3_i2s", "esp32s3_pdm"}
+
+# the hardware that an overlay declares, as a test on zephyr.dts: (cluster, how it shows, hard failure)
+CHOSEN = {"display": "zephyr,display", "camera": "zephyr,camera", "touch": "zephyr,touch"}
+TOUCH_COMPAT = re.compile(r'compatible = "(hynitron,cst\w+|goodix,gt\w+|focaltech,ft\w+|zephyr,input-sdl-touch)"')
+
+
+def profile_ids() -> dict:
+    ids = {}
+    for line in (ROOT / "boards" / "profiles.txt").read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            name, pid = line.split()
+            ids[name] = pid
+    return ids
+
+
+def build_dir(out: Path, image: str) -> Path:
+    return out / image / ("zephyr" if image in ESP else "app/zephyr")
+
+
+def config_value(config: str, key: str) -> str:
+    m = re.search(rf'^CONFIG_{key}="(.*)"$', config, re.M)
+    return m.group(1) if m else ""
+
+
+def hardware(dts: str) -> set:
+    found = set()
+    for cluster, prop in CHOSEN.items():
+        if re.search(rf"\b{re.escape(prop)}\s*=", dts):
+            found.add(cluster)
+    if TOUCH_COMPAT.search(dts):
+        found.add("touch")
+    if 'compatible = "gpio-keys"' in dts:
+        found.add("buttons")
+    if 'compatible = "gpio-leds"' in dts:
+        found.add("led")
+    return found
+
+
+def names_of(value) -> set:
+    """The names in a profile section: an object keyed by name, a list of objects that have a "name", or a list of names."""
+    if isinstance(value, dict):
+        return set(value)
+    out = set()
+    for x in value or []:
+        if isinstance(x, dict) and "name" in x:
+            out.add(x["name"])
+        elif isinstance(x, str):
+            out.add(x)
+    return out
+
+
+def check(image: str, pdir: Path, out: Path, require: bool) -> list:
+    problems = []
+    ids = profile_ids()
+    if image not in ids:
+        return [f"{image}: no profile id in boards/profiles.txt"]
+    pid = ids[image]
+    bdir = build_dir(out, image)
+    cfg_file, dts_file = bdir / ".config", bdir / "zephyr.dts"
+    if not cfg_file.is_file() or not dts_file.is_file():
+        return [f"{image}: no build in {bdir} (tools/mfb {image})"]
+    config = cfg_file.read_text()
+    embedded_id = config_value(config, "MF_PROFILE")
+    embedded_hash = config_value(config, "MF_PROFILE_HASH")
+    if embedded_id != pid:
+        problems.append(f"{image}: the build embeds profile '{embedded_id}', boards/profiles.txt says '{pid}'")
+    pfile = pdir / f"{pid}.json"
+    if not pfile.is_file():
+        note = f"{image}: no profile file {pfile}"
+        if require:
+            problems.append(note)
+        else:
+            print(f"  {note} (not a failure: the build carries the id and no hash)")
+            if embedded_hash:
+                problems.append(f"{image}: the build has a profile hash, but there is no profile file to match it")
+        return problems
+    data = pfile.read_bytes()
+    want = hashlib.sha256(data).hexdigest()
+    if embedded_hash != want:
+        problems.append(f"{image}: the build embeds profile hash '{embedded_hash or '(none)'}', the file {pfile.name} is {want} (build again with tools/mfb {image})")
+    try:
+        profile = json.loads(data)
+        have, unconfirmed, absent = (names_of(profile.get(k)) for k in ("clusters", "unconfirmed", "absent"))
+    except (ValueError, KeyError, AttributeError) as e:
+        return problems + [f"{image}: {pfile} is not a profile file: {e}"]
+    hw = hardware(dts_file.read_text())
+    for cluster in sorted(CHOSEN):
+        if cluster in hw and cluster in absent:
+            problems.append(f"{image}: the board overlay has a {cluster} and the profile {pid} lists `{cluster}` as absent")
+        elif cluster in hw and cluster not in have and cluster in unconfirmed:
+            print(f"  {image}: warning: the board overlay has a {cluster} and the profile lists `{cluster}` as unconfirmed")
+        elif cluster in hw and cluster not in have:
+            problems.append(f"{image}: the board overlay has a {cluster} and the profile {pid} has no `{cluster}` cluster")
+        if cluster in have and cluster not in hw:
+            problems.append(f"{image}: the profile {pid} has a `{cluster}` cluster and the board overlay has no {cluster}")
+    if "buttons" in hw and "buttons" not in have:
+        print(f"  {image}: warning: the board overlay has buttons and the profile has no `buttons` cluster")
+    if "buttons" in have and "buttons" not in hw:
+        print(f"  {image}: warning: the profile has a `buttons` cluster and the overlay does not declare it")
+    return problems
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(usage="tools/check_profile <image> [<image> ...] [--profile-dir DIR] [--out DIR] [--require]")
+    ap.add_argument("images", nargs="+")
+    ap.add_argument("--profile-dir", default=os.environ.get("MF_PROFILE_DIR", str(Path(os.environ.get("MF_WS") or Path.home() / "ncs" / "mf-ws335") / "modules" / "texzel-proto" / "devices")))
+    ap.add_argument("--out", default=os.environ.get("MF_OUT", str(Path.home() / ".cache" / "mf-build")))
+    ap.add_argument("--require", action="store_true", help="a missing profile file is a failure")
+    a = ap.parse_args(argv)
+    failed = False
+    for image in a.images:
+        problems = check(image, Path(a.profile_dir), Path(a.out), a.require)
+        if problems:
+            failed = True
+            for p in problems:
+                print(f"  {p}")
+        else:
+            print(f"{image}: profile ok")
+    print("profile check FAILED" if failed else "profile check ok")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

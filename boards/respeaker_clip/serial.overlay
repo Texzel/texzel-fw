@@ -1,0 +1,11 @@
+/* The console on the USB port: Seeed's board files already put a CDC ACM serial port on the USB device (cdc_acm_uart); it becomes the
+ * console. Zephyr's USB application layer looks the controller up as zephyr_udc0, which Seeed's files do not name. */
+/ {
+	chosen {
+		zephyr,console = &cdc_acm_uart;
+	};
+};
+
+zephyr_udc0: &usbd {
+	status = "okay";
+};

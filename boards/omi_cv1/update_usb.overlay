@@ -1,0 +1,14 @@
+/* The update door on the cable: a CDC ACM serial port on the nRF5340's USB device carries the SMP serial transport (app/overlays/update_usb.conf). */
+/ {
+	chosen {
+		zephyr,uart-mcumgr = &mf_smp_cdc;
+	};
+};
+
+zephyr_udc0: &usbd {
+	status = "okay";
+
+	mf_smp_cdc: mf_smp_cdc {
+		compatible = "zephyr,cdc-acm-uart";
+	};
+};

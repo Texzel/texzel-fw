@@ -1,0 +1,78 @@
+/*
+ * ESP32-S3-DevKitM-1 with a PDM MEMS microphone (MP34DT06J, SPH0641 or T5838 class) and a microSD module on SPI2. Wiring:
+ *
+ *   microphone   CLK GPIO5 (the receiver's clock output), DATA GPIO6, SELECT to GND (left slot), VDD 1.8 V to 3.6 V per part, GND
+ *   microSD      CS GPIO10, MOSI GPIO11, SCLK GPIO12, MISO GPIO13, 3V3
+ *   button       BOOT (GPIO0)
+ *
+ * The microphone is on the controller I2S0, which this overlay takes from the stock I2S driver for the DMIC driver of this module
+ * (drivers/dmic, binding texzel,esp32-i2s-dmic). The receiver's hardware filter turns the PDM stream into 16 bit samples; the PDM clock
+ * is 64 times the sample rate (1.024 MHz at 16 kHz), inside the 1 to 3.5 MHz the application asks for (ports/zephyr/mf_audio_dmic.c).
+ */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&pinctrl {
+	i2s0_pdm: i2s0_pdm {
+		group1 {
+			pinmux = <I2S0_I_WS_GPIO5>,
+				 <I2S0_I_SD_GPIO6>;
+		};
+	};
+
+	spim2_card: spim2_card {
+		group1 {
+			pinmux = <SPIM2_MISO_GPIO13>,
+				 <SPIM2_SCLK_GPIO12>;
+		};
+
+		group2 {
+			pinmux = <SPIM2_MOSI_GPIO11>;
+			output-low;
+		};
+	};
+};
+
+/ {
+	aliases {
+		dmic0 = &i2s0;
+	};
+
+	zephyr,user {
+		button-gpios = <&gpio0 0 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;       /* BOOT */
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&i2s0 {
+	compatible = "texzel,esp32-i2s-dmic";
+	status = "okay";
+	pinctrl-0 = <&i2s0_pdm>;
+	pinctrl-names = "default";
+	dma-names = "rx";
+	dmas = <&dma 2>;
+	mode = "pdm";
+	mic-slot = "left";
+	pdm-downsample = <8>;
+};
+
+&spi2 {
+	pinctrl-0 = <&spim2_card>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+
+	sdcard: sdcard@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		status = "okay";
+
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+			status = "okay";
+		};
+		spi-max-frequency = <20000000>;
+	};
+};

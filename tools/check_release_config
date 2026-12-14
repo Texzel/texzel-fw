@@ -1,0 +1,112 @@
+#!/bin/sh
+# What a release image must say, read from the built configuration of each image given (docs/firmware-modes.md). There is one mode.
+#   tools/check_release_config dk2 dk1 cv1 clip esp32s3 esp32s3_i2s esp32s3_pdm    (images built by tools/mfb into $MF_OUT, default ~/.cache/mf-build)
+# Fails (exit 1) when an image has the diagnostics service, has no hardware watchdog (a bench build), or lacks stored bonds, a private address, secure connections only
+# pairing, the pairing accept callback, or two bonds at most, or allows an unauthenticated bond to overwrite one. Builds made with MF_DIAG=1 or MF_DEV=1 are tester's
+# and bench builds and fail this check on purpose.
+# The nRF boards (dk1, dk2, cv1, clip) must also seal audio (MF_SEAL), keep the debug port lock, hold no bootloader of ours (no b0, no own MCUboot), and, for the CV1 and the
+# Clip, fit the stock bootloader (tools/check_stock_layout.py) and have the Bluetooth update door. The ESP32-S3 images are out of scope and must not claim sealing.
+OUT="${MF_OUT:-$HOME/.cache/mf-build}"
+PY="${MF_PY:-$HOME/ncs/venv-3.3.0/bin/python}"
+fail=0
+
+want() {
+    # want <config file> <exact line>
+    grep -qx "$2" "$1" || { echo "  $1: missing '$2'"; fail=1; }
+}
+
+refuse() {
+    # refuse <config file> <exact line that must not be there>
+    if grep -qx "$2" "$1"; then
+        echo "  $1: has '$2'"
+        fail=1
+    fi
+}
+
+[ "$#" -gt 0 ] || { echo "usage: tools/check_release_config <image>..." >&2; exit 2; }
+for image in "$@"; do
+    cfg=""
+    for c in "$OUT/$image/app/zephyr/.config" "$OUT/$image/zephyr/.config"; do
+        [ -f "$c" ] && cfg="$c" && break
+    done
+    if [ -z "$cfg" ]; then
+        echo "no built configuration for $image in $OUT (run tools/mfb $image)"
+        fail=1
+        continue
+    fi
+    echo "$image: $cfg"
+    refuse "$cfg" "CONFIG_MF_DIAG_GATT=y"
+    # the hardware watchdog runs in every release image. A bench build (MF_DEV=1, app/overlays/dev.conf) is the one that leaves it off, and it is not a release.
+    want "$cfg" "CONFIG_MF_WATCHDOG=y"
+    want "$cfg" "CONFIG_MF_PAIRING=y"
+    want "$cfg" "CONFIG_BT_SETTINGS=y"
+    want "$cfg" "CONFIG_BT_PRIVACY=y"
+    want "$cfg" "CONFIG_BT_SMP_SC_ONLY=y"
+    want "$cfg" "CONFIG_BT_SMP_APP_PAIRING_ACCEPT=y"
+    want "$cfg" "CONFIG_BT_MAX_PAIRED=2"
+    refuse "$cfg" "CONFIG_BT_SMP_ALLOW_UNAUTH_OVERWRITE=y"
+    refuse "$cfg" "CONFIG_BT_FIXED_PASSKEY=y"
+    refuse "$cfg" "CONFIG_BT_KEYS_OVERWRITE_OLDEST=y"
+    case "$image" in
+    dk2 | dk1 | cv1 | clip)
+        base="$(dirname "$(dirname "$(dirname "$cfg")")")"
+        # sealing and signed commands, with the device key in the secure storage
+        want "$cfg" "CONFIG_MF_SEAL=y"
+        want "$cfg" "CONFIG_SECURE_STORAGE=y"
+        # the debug port lock written by the application (app/overlays/lock.conf)
+        want "$cfg" "CONFIG_NRF_APPROTECT_LOCK=y"
+        # no bootloader of ours: no b0, no MCUboot built, no merged hex file
+        # (a DK build is the application alone, and its merged.hex only carries the application and the settings page: the UF2 bootloader of the board is not in it)
+        merged=""
+        case "$image" in cv1 | clip) merged="$base/merged.hex" ;; esac
+        for left in "$base/b0/zephyr/zephyr.elf" "$base/mcuboot/zephyr/zephyr.elf" $merged; do
+            if [ -e "$left" ]; then
+                echo "  $left: a bootloader of ours was built (the one mode keeps the bootloader the board ships with)"
+                fail=1
+            fi
+        done
+        ;;
+    esac
+    case "$image" in
+    dk2 | dk1)
+        # Seeed's UF2 bootloader cannot load the hardware unique key: the storage key is the chip's device id hash, and the image must not ask for the key it cannot get.
+        want "$cfg" "CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_DEVICE_ID_HASH=y"
+        refuse "$cfg" "CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_HUK_LIBRARY=y"
+        refuse "$cfg" "CONFIG_HW_UNIQUE_KEY=y"
+        # the DK1 and DK2 update through the UF2 bootloader and have no update door in the application
+        refuse "$cfg" "CONFIG_MF_UPDATE_BLE=y"
+        ;;
+    cv1 | clip)
+        # the nRF5340 has the KMU: the hardware unique key needs no bootloader change
+        want "$cfg" "CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_HUK_LIBRARY=y"
+        want "$cfg" "CONFIG_HW_UNIQUE_KEY=y"
+        # the application core locks both of its debug ports, and the radio image locks the network core (boards/<dir>/sysbuild/lock.conf)
+        want "$cfg" "CONFIG_NRF_SECURE_APPROTECT_LOCK=y"
+        rcfg="$base/ipc_radio/zephyr/.config"
+        if [ -f "$rcfg" ]; then
+            want "$rcfg" "CONFIG_NRF_APPROTECT_LOCK=y"                   # the network core has no secure side lock option
+        else
+            echo "  $rcfg: missing (the radio image carries the lock of the network core)"
+            fail=1
+        fi
+        # the Bluetooth update door: SMP over an authenticated link, and nothing else (docs/ota-ble.md)
+        want "$cfg" "CONFIG_MF_UPDATE_BLE=y"
+        want "$cfg" "CONFIG_MCUMGR_TRANSPORT_BT_PERM_RW_AUTHEN=y"
+        want "$cfg" "CONFIG_MCUMGR_GRP_IMG=y"
+        refuse "$cfg" "CONFIG_MCUMGR_TRANSPORT_BT_PERM_RW=y"
+        want "$cfg" "CONFIG_MF_UPDATE_USB=y"
+        want "$cfg" "CONFIG_MCUMGR_TRANSPORT_UART=y"
+        refuse "$cfg" "CONFIG_MCUMGR_TRANSPORT_UDP=y"
+        refuse "$cfg" "CONFIG_MCUMGR_GRP_FS=y"
+        refuse "$cfg" "CONFIG_MCUMGR_GRP_SHELL=y"
+        # the image must fit the stock partition map and the stock upgrade mode, and the build must hold no bootloader (tools/check_stock_layout.py)
+        "$PY" "$(dirname "$0")/check_stock_layout.py" "$image" "$base" || fail=1
+        ;;
+    esp32*)
+        refuse "$cfg" "CONFIG_MF_SEAL=y"
+        ;;
+    esac
+done
+
+[ "$fail" = 0 ] && echo "release configuration ok" || echo "release configuration FAILED"
+exit "$fail"

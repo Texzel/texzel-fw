@@ -1,0 +1,9 @@
+common:
+  tags: texzel
+tests:
+  # The wrapper against a stand in for Nordic's API: nothing of Nordic's is built, so this runs on the host (docs/licences.md).
+  texzel.fuelgauge.native_sim:
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64

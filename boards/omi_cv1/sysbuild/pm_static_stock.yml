@@ -1,0 +1,160 @@
+# Omi CV1: the static partition map (nRF5340 application core), so that the image this repository builds updates through the
+# bootloader already installed on a CV1 and the next one updates through this one. tools/mfb hands it to sysbuild as PM_STATIC_YML_FILE.
+#
+# It is the map of the current firmware (NCS 2.9, texzel-app/omi/firmware/omi/boards/omi/pm_static.yml), which builds unchanged on NCS 3.3.
+# What it fixes for two image updates (application and network core in one operation, swap using move, second slots in the external flash):
+#   mcuboot            64 KB at 0           where the installed MCUboot expects to find itself
+#   mcuboot_primary    the application slot (the pad and the application)
+#   mcuboot_secondary  the application's second slot, external flash 0x0 to 0xf0000
+#   mcuboot_primary_1  the network core image as the application core sees it (the RAM flash that the bootloader copies into the
+#                      network core through the PCD area)
+#   mcuboot_secondary_1  its second slot, external flash 0xf0000 to 0x130000
+#   pcd_sram           the 8 KB the bootloader leaves the network core's update in; the network core's secure boot reads it, so it
+#                      cannot move
+#   sram_retained_mem  4 KB of retained RAM at 0x2006f000, the node of boards/omi_cv1/board/boards/omi/omi_nrf5340_cpuapp.dts: the
+#                      dynamic map put the linker's RAM over it, this keeps them apart
+#   external_flash     what is left of the 2 MB NOR for the application
+#
+# Moving any of the first six makes an installed CV1 refuse the image. Change them only together with a bootloader update that is flashed
+# by cable.
+#
+# The end of the application's flash is the layout Omi pinned for the CV1 (upstream tools/cv1/pinned-partitions.yml, MIT, commits d3a35f068
+# and 6a09d7cbb). Without a pinned map the partition manager placed the settings region by itself (it happened to land at
+# 0xfc000 too), and a change to it could move it under a stock Omi image that was flashed back on the same board:
+#   littlefs_storage   24 KB at 0xf6000   stock Omi's file system. Texzel never uses it. It is kept free so that a downgrade to stock
+#                                         finds it empty and a return to Texzel leaves it alone.
+#   settings_storage   8 KB at 0xfc000    Zephyr settings over NVS (the recording rules, ports/zephyr/mf_kv.c). Stock Omi keeps its own
+#                                         settings in the same place, so a downgrade and an upgrade both find the region they expect.
+#   EMPTY_0            8 KB at 0xfe000    nothing, as upstream leaves it.
+EMPTY_0:
+  address: 0xfe000
+  end_address: 0x100000
+  placement:
+    after:
+    - settings_storage
+  region: flash_primary
+  size: 0x2000
+app:
+  address: 0x10200
+  end_address: 0xf6000
+  region: flash_primary
+  size: 0xe5e00
+littlefs_storage:
+  address: 0xf6000
+  end_address: 0xfc000
+  placement:
+    before:
+    - end
+  region: flash_primary
+  size: 0x6000
+settings_storage:
+  address: 0xfc000
+  end_address: 0xfe000
+  placement:
+    align:
+      start: 0x4000
+    before:
+    - end
+  region: flash_primary
+  size: 0x2000
+external_flash:
+  address: 0x130000
+  end_address: 0x200000
+  region: external_flash
+  size: 0xd0000
+mcuboot:
+  address: 0x0
+  end_address: 0x10000
+  placement:
+    align:
+      end: 0x1000
+    before:
+    - mcuboot_primary
+  region: flash_primary
+  size: 0x10000
+mcuboot_pad:
+  address: 0x10000
+  end_address: 0x10200
+  placement:
+    align:
+      start: 0x4000
+    before:
+    - mcuboot_primary_app
+  region: flash_primary
+  size: 0x200
+mcuboot_primary:
+  address: 0x10000
+  end_address: 0x100000
+  orig_span: &id001
+  - mcuboot_pad
+  - app
+  region: flash_primary
+  size: 0xf0000
+  span: *id001
+mcuboot_primary_1:
+  address: 0x0
+  device: nordic_ram_flash_controller
+  end_address: 0x40000
+  region: ram_flash
+  size: 0x40000
+mcuboot_primary_app:
+  address: 0x10200
+  end_address: 0x100000
+  orig_span: &id002
+  - app
+  region: flash_primary
+  size: 0xefe00
+  span: *id002
+mcuboot_secondary:
+  address: 0x0
+  device: DT_CHOSEN(nordic_pm_ext_flash)
+  end_address: 0xf0000
+  placement:
+    align:
+      start: 0x4
+  region: external_flash
+  share_size:
+  - mcuboot_primary
+  size: 0xf0000
+mcuboot_secondary_1:
+  address: 0xf0000
+  device: DT_CHOSEN(nordic_pm_ext_flash)
+  end_address: 0x130000
+  region: external_flash
+  size: 0x40000
+otp:
+  address: 0xff8100
+  end_address: 0xff83fc
+  region: otp
+  size: 0x2fc
+pcd_sram:
+  address: 0x20000000
+  end_address: 0x20002000
+  placement:
+    after:
+    - start
+  region: sram_primary
+  size: 0x2000
+ram_flash:
+  address: 0x40000
+  end_address: 0x40000
+  region: ram_flash
+  size: 0x0
+rpmsg_nrf53_sram:
+  address: 0x20070000
+  end_address: 0x20080000
+  placement:
+    before:
+    - end
+  region: sram_primary
+  size: 0x10000
+sram_primary:
+  address: 0x20002000
+  end_address: 0x2006f000
+  region: sram_primary
+  size: 0x6d000
+sram_retained_mem:
+  address: 0x2006f000
+  end_address: 0x20070000
+  region: sram_primary
+  size: 0x1000

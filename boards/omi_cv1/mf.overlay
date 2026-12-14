@@ -1,0 +1,42 @@
+/*
+ * Omi CV1: how the port reads this board (ports/zephyr/mf_*.c). The board itself (pins, SD NAND on SPI3, the T5838 on PDM0, the
+ * nRF7002) is boards/omi_cv1/board/boards/omi/omi_nrf5340_cpuapp.dts, moved from the current firmware.
+ */
+/ {
+	zephyr,user {
+		io-channels = <&adc 0>;                                  /* VBAT through 1 M / 499 k on AIN0: the values on Omi's parts list */
+		battery-divider = <1499 499>;
+		battery-enable-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		charging-gpios = <&gpio0 7 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;   /* the charger pulls /CHG low while it charges */
+		antenna-enable-gpios = <&gpio1 3 (GPIO_ACTIVE_HIGH | NRF_GPIO_DRIVE_S0H1)>;   /* the 2.4 GHz switch: high for Bluetooth */
+		button-gpios = <&gpio0 26 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+		haptic-gpios = <&gpio0 25 GPIO_ACTIVE_HIGH>;             /* the vibration motor */
+		/* The T5838 microphone. PDM_EN (P1.04) is the 1.8 V rail of the microphone and its level shifter: high while the microphone runs, and it stays
+		 * high while the microphone sleeps (ports/zephyr/mf_audio_dmic.c). The three below are the wake on sound (CONFIG_MF_MIC_SLEEP): WAKE P1.02 in,
+		 * THSEL P1.05 out, PDMCLK P1.01 (the PDM peripheral's pin, taken over for the register writes). Pins as boards/omi_cv1/board (pdm_*_pin, pdm0_default). */
+		mic-gain = <0x3C>;                                       /* +10 dB, as Omi runs this board (0x28 is 0 dB, 0.5 dB a step); ports/zephyr/mf_audio_dmic.c */
+		pdm-enable-gpios = <&gpio1 4 GPIO_ACTIVE_HIGH>;
+		mic-aad-wake-gpios = <&gpio1 2 GPIO_ACTIVE_HIGH>;
+		mic-aad-thsel-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+		mic-aad-clk-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+/* No console on the wires: a serial port that is on keeps the high speed clock running. The update port is on USB. */
+&uart0 {
+	status = "disabled";
+};
+
+&adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_3";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+		zephyr,input-positive = <NRF_SAADC_AIN0>;
+		zephyr,resolution = <12>;
+	};
+};

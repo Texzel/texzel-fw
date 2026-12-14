@@ -1,0 +1,11 @@
+/* The update door on the cable: Seeed's board files already put a CDC ACM serial port on the USB device (cdc_acm_uart). It carries the SMP serial transport
+ * (app/overlays/update_usb.conf). Zephyr's USB application layer looks the controller up as zephyr_udc0, which Seeed's files do not name. */
+/ {
+	chosen {
+		zephyr,uart-mcumgr = &cdc_acm_uart;
+	};
+};
+
+zephyr_udc0: &usbd {
+	status = "okay";
+};

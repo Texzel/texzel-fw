@@ -1,0 +1,147 @@
+#!/bin/sh
+# Builds one image of the firmware (see docs/building.md):  tools/mfb <image> [extra west build arguments]
+#   sim      native_sim, with a file backed card and simulated audio
+#   dk2      Omi DK2         xiao_ble/nrf52840/sense
+#   dk1      Omi DK1         xiao_ble/nrf52840/sense
+#   cv1      Omi CV1         omi/nrf5340/cpuapp        (board files in boards/omi_cv1/board)
+#   clip     reSpeaker Clip  clip/nrf5340/cpuapp        (Seeed's board files, the west module in modules/respeaker_clip)
+#   esp32s3, esp32s3_i2s, esp32s3_pdm   ESP32 S3 images, built in the second workspace (MF_ESP_WS, default ~/ncs/mf-esp)
+#   bench-<image>   the standalone benchmark image of any of the above (bench/), e.g. bench-dk2, bench-sim, bench-esp32s3_pdm
+# There is one mode (docs/firmware-modes.md): the bootloader that the board ships with, and no bootloader of ours. The DK1 and DK2 stay behind Seeed's UF2 bootloader, with the storage key
+# from the chip's device id. The CV1 and the Clip are signed with the public sample key that their stock bootloader trusts (overwrite only). Sealing and signed commands are always on.
+# The debug port lock (app/overlays/lock.conf, and boards/<dir>/sysbuild/lock.conf for the nRF5340 radio image) is in every image of dk1, dk2, cv1 and clip, except a bench- image and MF_DEV=1.
+# MF_DIAG=1 adds the diagnostics Bluetooth service (app/overlays/diag.conf), which a release image never has.
+# MF_SERIAL=1 adds the board's serial console (boards/<dir>/serial.conf) to an application image, for a logging build with USB export.
+# MF_DEV=1 makes a bench build: no lock, no watchdog (docs/building.md). It is not a release.
+# MF_CHARGE=100 charges the battery of a dk1 or dk2 at 100 mA instead of 50 mA (boards/xiao_sense/charge_100ma.overlay). Only for a cell of 400 mAh or more.
+# MF_MIC_SLEEP=1 lets the microphone of a cv1 sleep when it is quiet (app/overlays/micsleep.conf). Off until a board has shown that it saves power.
+# The build goes to $MF_OUT/<image> (default ~/.cache/mf-build), never into the repository.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$HERE")"
+OUT="${MF_OUT:-$HOME/.cache/mf-build}"
+image="$1"
+shift
+name="$image"
+# The NCS workspace (default NCS 3.3.5; MF_WS=~/ncs/mf-ws selects 3.3.0). The ESP32-S3 cases below point MF_WS at the second workspace, so this is read first.
+NCS_WS="${MF_WS:-$HOME/ncs/mf-ws335}"
+APP="$ROOT/app"
+bench=""
+case "$image" in
+    bench-*) bench=1; name="${image#bench-}"; APP="$ROOT/bench" ;;
+esac
+case "$name" in
+    sim)  board="native_sim/native/64"; dir=""; extra="" ;;
+    dk2)  board="xiao_ble/nrf52840/sense"; dir="xiao_sense"; extra="" ;;
+    dk1)  board="xiao_ble/nrf52840/sense"; dir="xiao_sense"; extra="dk1" ;;
+    cv1)  board="omi/nrf5340/cpuapp"; dir="omi_cv1"; extra="" ;;
+    clip) board="clip/nrf5340/cpuapp"; dir="respeaker_clip"; extra="" ;;
+    esp32s3) board="xiao_esp32s3/esp32s3/procpu/sense"; dir="xiao_esp32s3"; extra=""; export MF_WS="${MF_ESP_WS:-$HOME/ncs/mf-esp}" ZEPHYR_EXTRA_MODULES="$ROOT" ;;
+    esp32s3_i2s) board="esp32s3_devkitc/esp32s3/procpu"; dir="esp32s3_i2s"; extra=""; export MF_WS="${MF_ESP_WS:-$HOME/ncs/mf-esp}" ZEPHYR_EXTRA_MODULES="$ROOT" ;;
+    esp32s3_pdm) board="esp32s3_devkitm/esp32s3/procpu"; dir="esp32s3_pdm"; extra=""; export MF_WS="${MF_ESP_WS:-$HOME/ncs/mf-esp}" ZEPHYR_EXTRA_MODULES="$ROOT" ;;
+    *) echo "usage: tools/mfb [bench-]sim|dk2|dk1|cv1|clip|esp32s3|esp32s3_i2s|esp32s3_pdm [west build arguments]" >&2; exit 2 ;;
+esac
+outname="$image"
+# The ESP32-S3 workspace has no reSpeaker_Clip module: its Opus sources are the NCS workspace's copy (CONFIG_MF_OPUS_XTENSA).
+case "$name" in
+    esp32s3*) export MF_OPUS_SRC="${MF_OPUS_SRC:-$NCS_WS/modules/respeaker_clip/lib/opus}" ;;
+esac
+conf=""
+overlay=""
+if [ -n "$dir" ]; then
+    conf="$ROOT/boards/$dir/mf.conf"
+    [ -n "$extra" ] && conf="$conf;$ROOT/boards/$dir/$extra.conf"
+    [ -f "$ROOT/boards/$dir/mf.overlay" ] && overlay="$ROOT/boards/$dir/mf.overlay"
+    if [ -n "$bench" ] || [ -n "$MF_SERIAL" ]; then
+        [ -f "$ROOT/boards/$dir/serial.conf" ] && conf="$conf;$ROOT/boards/$dir/serial.conf"
+        [ -f "$ROOT/boards/$dir/serial.overlay" ] && overlay="$overlay;$ROOT/boards/$dir/serial.overlay"
+    fi
+    # The benchmark has no relay application to size: its own options come last
+    [ -n "$bench" ] && [ -f "$ROOT/bench/boards/$dir.conf" ] && conf="$conf;$ROOT/bench/boards/$dir.conf"
+fi
+case "$name:$MF_CHARGE" in
+    *: ) ;;
+    dk1:100 | dk2:100) overlay="$overlay;$ROOT/boards/$dir/charge_100ma.overlay" ;;
+    *) echo "MF_CHARGE: only 100, and only for dk1 and dk2" >&2; exit 2 ;;
+esac
+case "$name:$MF_MIC_SLEEP" in
+    *: | *:0) ;;
+    cv1:1) conf="$conf;$ROOT/app/overlays/micsleep.conf" ;;
+    *) echo "MF_MIC_SLEEP: only 1, and only for cv1" >&2; exit 2 ;;
+esac
+# The trusted storage of the DK1 and DK2 gets its key from the chip's device id (FICR): Seeed's UF2 bootloader cannot load the hardware unique key (docs/firmware-modes.md).
+case "$name" in
+    dk1 | dk2) conf="$conf;$ROOT/boards/$dir/ficr.conf" ;;
+esac
+# The nRF boards: the debug port lock written by the application (docs/firmware-modes.md). The CV1 and the Clip also have the SMP service in the application (the Bluetooth door):
+# it writes the second slot and the stock MCUboot copies it over the first slot at the next start (overwrite only, docs/stock-bootloaders.md).
+# The DK1 and DK2 update through the UF2 bootloader and have no door.
+if [ -z "$bench" ]; then
+    case "$name" in
+        dk1 | dk2 | cv1 | clip)
+            [ -z "$MF_DEV" ] && conf="$conf;$ROOT/app/overlays/lock.conf"
+            case "$name" in cv1 | clip) conf="$conf;$ROOT/app/overlays/update_ble.conf" ;; esac
+            # the update door on the USB cable (app/overlays/update_usb.conf). The serial console build uses the same CDC port, so it has no cable door.
+            if [ -z "$MF_SERIAL" ]; then
+                case "$name" in
+                    cv1 | clip) conf="$conf;$ROOT/app/overlays/update_usb.conf"; overlay="$overlay;$ROOT/boards/$dir/update_usb.overlay" ;;
+                esac
+            fi
+            ;;
+    esac
+fi
+# the build embeds the device profile id (boards/profiles.txt) and the SHA-256 of the profile file <MF_PROFILE_DIR>/<id>.json, when that file exists. tools/check_profile
+# checks the build against the file. The default profile directory is devices/ of the texzel-proto west project (modules/texzel-proto in the workspace).
+if [ -n "$conf" ] && [ -z "$bench" ]; then
+    pid="$(awk -v n="$name" '$1 == n {print $2}' "$ROOT/boards/profiles.txt")"
+    if [ -n "$pid" ]; then
+        mkdir -p "$OUT"
+        pconf="$OUT/$outname-profile.conf"
+        printf 'CONFIG_MF_PROFILE="%s"\n' "$pid" > "$pconf"
+        pfile="${MF_PROFILE_DIR:-$NCS_WS/modules/texzel-proto/devices}/$pid.json"
+        [ -f "$pfile" ] && printf 'CONFIG_MF_PROFILE_HASH="%s"\n' "$(sha256sum "$pfile" | cut -d' ' -f1)" >> "$pconf"
+        conf="$conf;$pconf"
+    fi
+fi
+# The diagnostics Bluetooth service is not in a release image. A tester asks for it with MF_DIAG=1.
+[ -n "$conf" ] && [ -n "$MF_DIAG" ] && [ -z "$bench" ] && conf="$conf;$ROOT/app/overlays/diag.conf"
+# the hardware watchdog is on in every application image. A bench build (MF_DEV=1) leaves it off, because a core that a person has stopped to look at must not be reset
+# under their hands (the nRF WDT pauses while a debugger halts the core, but the ESP32-S3 watchdog and a stop by other means do not). MF_WDT=1 puts it back, to test it.
+[ -n "$conf" ] && [ -n "$MF_DEV" ] && [ "$MF_WDT" != 1 ] && [ -z "$bench" ] && conf="$conf;$ROOT/app/overlays/dev.conf"
+# A release with a build number: MF_RELEASE=4.1.0 (build 0) or MF_RELEASE=4.1.0-beta.2 (build 2) puts X.Y.Z+B in the MCUboot image header, so that a beta and a stable release with the
+# same X.Y.Z are two images (tools/fw_version.py, RELEASING.md). With no MF_RELEASE the version is CONFIG_MF_FW_VERSION and the build number is 0.
+if [ -n "$MF_RELEASE" ] && [ -z "$bench" ] && [ -n "$conf" ]; then
+    mkdir -p "$OUT"
+    vconf="$OUT/$outname-version.conf"
+    python3 "$HERE/fw_version.py" app "$MF_RELEASE" > "$vconf" || exit 2
+    conf="$conf;$vconf"
+fi
+if [ -z "$conf" ]; then
+    if [ -n "$bench" ]; then
+        exec "$HERE/mfw" build -p always -b "$board" -d "$OUT/$image" "$@" "$APP" -- "-DEXTRA_CONF_FILE=$ROOT/bench/boards/native_sim_native_64.conf"
+    fi
+    exec "$HERE/mfw" build -p always -b "$board" -d "$OUT/$image" "$@" "$APP"
+fi
+# The CV1 and the Clip need more than the application (MCUboot's signing numbers and the network core): their sysbuild files are in boards/<dir>/sysbuild/.
+sb="$ROOT/boards/$dir/sysbuild"
+case "$name" in
+    cv1 | clip)
+        # The Clip's board files carry Seeed's MCUboot options (sysbuild/mcuboot.conf of the module); an extra file given here would replace them, so they go first.
+        mbconf=""
+        [ "$name" = clip ] && mbconf="$NCS_WS/modules/respeaker_clip/boards/seeed/clip/sysbuild/mcuboot.conf"
+        # The images are signed with the public RSA sample key of the stock bootloader (the CV1 names it here, the Clip's board files name Seeed's, which is the same key), overwrite only,
+        # no counter. No bootloader is built: the sysbuild still configures MCUboot (the partition map and the signing numbers come from it), but the target below never builds it.
+        # The output folder has no mcuboot image and no merged.hex (tools/check_stock_layout.py).
+        mkdir -p "$OUT"
+        rel="$OUT/$outname-release.conf"
+        : > "$rel"
+        [ "$name" = cv1 ] && printf 'SB_CONFIG_BOOT_SIGNATURE_KEY_FILE="%s/bootloader/mcuboot/root-rsa-2048.pem"\n' "$NCS_WS" > "$rel"
+        [ -n "$MF_RELEASE" ] && [ -z "$bench" ] && { python3 "$HERE/fw_version.py" sysbuild "$MF_RELEASE" >> "$rel" || exit 2; }
+        sbconf="$sb/sysbuild.conf;$sb/mode_standard.conf;$rel"
+        # The debug port lock of the network core image and of the application core (SB_CONFIG_APPROTECT_LOCK, SB_CONFIG_SECURE_APPROTECT_LOCK)
+        [ -z "$bench" ] && [ -z "$MF_DEV" ] && [ -f "$sb/lock.conf" ] && sbconf="$sbconf;$sb/lock.conf"
+        exec "$HERE/mfw" build -p always -b "$board" -d "$OUT/$outname" -t dfu_application_zip "$@" "$APP" -- "-DEXTRA_CONF_FILE=$conf" \
+            "-DEXTRA_DTC_OVERLAY_FILE=$overlay" "-DSB_EXTRA_CONF_FILE=$sbconf" "-Dipc_radio_EXTRA_CONF_FILE=$sb/ipc_radio.conf" \
+            "-Dmcuboot_EXTRA_CONF_FILE=${mbconf:+$mbconf;}$sb/mcuboot.conf" "-DPM_STATIC_YML_FILE=$sb/pm_static_stock.yml"
+        ;;
+esac
+exec "$HERE/mfw" build -p always -b "$board" -d "$OUT/$outname" "$@" "$APP" -- "-DEXTRA_CONF_FILE=$conf" "-DEXTRA_DTC_OVERLAY_FILE=$overlay"

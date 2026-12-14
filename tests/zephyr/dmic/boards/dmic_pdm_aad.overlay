@@ -1,0 +1,10 @@
+/* The microphone's sleep (CONFIG_MF_MIC_SLEEP) on native_sim: the three pins of boards/omi_cv1/mf.overlay are on the GPIO emulator, and the test plays the
+ * WAKE pin with gpio_emul_input_set. Use it after dmic_pdm.overlay. */
+/ {
+	zephyr,user {
+		pdm-enable-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>;
+		mic-aad-wake-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		mic-aad-thsel-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+		mic-aad-clk-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+	};
+};

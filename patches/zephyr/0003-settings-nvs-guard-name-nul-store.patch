@@ -1,0 +1,59 @@
+texzel: zephyr PR 111314 (merged 2026-06-17, in Zephyr v4.3.2 and later, Apache-2.0), unchanged. NCS 3.3.5's sdk-zephyr does not have it: the three
+name reads in subsys/settings/src/settings_nvs.c store a NUL at name[rc], and nvs_read() returns the full stored length, which can be more than the buffer holds.
+ports/zephyr/mf_kv.c reads its setting through settings_load_subtree_direct(), which runs the same loader. The patch below is the pull request as merged.
+
+From 1412482c8b3f83f4aa6e857b7919f20621166508 Mon Sep 17 00:00:00 2001
+From: Anas Nashif <anas.nashif@intel.com>
+Date: Sun, 14 Jun 2026 13:09:19 -0400
+Subject: [PATCH] settings: nvs: guard name NUL store against stored length
+
+nvs_read() returns the full stored entry length, which can exceed the
+read buffer. Three name-read sites then wrote name[rc] = '\0' using that
+length, writing the NUL past the fixed stack buffer at an attacker-
+influenced offset (shared-flash threat model).
+
+Skip entries whose nvs_read length is >= the buffer size before the NUL
+store.
+
+Signed-off-by: Anas Nashif <anas.nashif@intel.com>
+---
+ subsys/settings/src/settings_nvs.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/subsys/settings/src/settings_nvs.c b/subsys/settings/src/settings_nvs.c
+index 85902cbddf0c8..0563f685b7d71 100644
+--- a/subsys/settings/src/settings_nvs.c
++++ b/subsys/settings/src/settings_nvs.c
+@@ -107,6 +107,10 @@ static uint16_t settings_nvs_cache_match(struct settings_nvs *cf, const char *na
+ 			continue;
+ 		}
+ 
++		if ((size_t)rc >= len) {
++			continue;
++		}
++
+ 		rdname[rc] = '\0';
+ 
+ 		if (strcmp(name, rdname)) {
+@@ -191,6 +195,10 @@ static int settings_nvs_load(struct settings_store *cs,
+ 			continue;
+ 		}
+ 
++		if ((size_t)rc1 >= sizeof(name)) {
++			continue;
++		}
++
+ 		/* Found a name, this might not include a trailing \0 */
+ 		name[rc1] = '\0';
+ 		read_fn_arg.fs = &cf->cf_nvs;
+@@ -267,6 +275,10 @@ static int settings_nvs_save(struct settings_store *cs, const char *name,
+ 			continue;
+ 		}
+ 
++		if ((size_t)rc >= sizeof(rdname)) {
++			continue;
++		}
++
+ 		rdname[rc] = '\0';
+ 
+ 		if (strcmp(name, rdname)) {

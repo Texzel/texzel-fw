@@ -1,0 +1,34 @@
+texzel: zephyr commit f7fc3e77 (CVE-2026-18747, GHSA-g6cx-xj75-hvfw, Apache-2.0, author kept in the file), unchanged. NCS 3.3.5's sdk-zephyr does not have it.
+Zephyr 1.11.0 up to 4.3.2 and 4.4.0 up to 4.4.2 are affected: a serial SMP frame that declares a packet length of 0 or 1 makes the length 16 bit value wrap when the CRC is
+removed, and the SMP layer then reads about 64 KB past a 1 KB buffer. One 7 byte frame is enough and no authentication is needed. The CV1 and Clip images have this
+transport on the USB CDC port (CONFIG_MCUMGR_TRANSPORT_UART in app/overlays/update_usb.conf), open only inside a signed update window. The patch below is the commit as published.
+
+From f7fc3e779a59c68c96eaf63a6b03ac7489f5e4a5 Mon Sep 17 00:00:00 2001
+From: Jamie McCrae <jamie.mccrae@nordicsemi.no>
+Date: Tue, 28 Jul 2026 11:05:26 +0100
+Subject: [PATCH] mgmt: mcumgr: transport: serial: Add minimum receive size
+
+Adds a minimum check to ensure that received messages do hold
+some data
+
+Signed-off-by: Jamie McCrae <jamie.mccrae@nordicsemi.no>
+---
+ subsys/mgmt/mcumgr/transport/src/serial_util.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/subsys/mgmt/mcumgr/transport/src/serial_util.c b/subsys/mgmt/mcumgr/transport/src/serial_util.c
+index daf3fe0176b2d..1c5c166ce0dbf 100644
+--- a/subsys/mgmt/mcumgr/transport/src/serial_util.c
++++ b/subsys/mgmt/mcumgr/transport/src/serial_util.c
+@@ -42,6 +42,11 @@ static int mcumgr_serial_extract_len(struct mcumgr_serial_rx_ctxt *rx_ctxt)
+ 	}
+
+ 	rx_ctxt->pkt_len = net_buf_pull_be16(rx_ctxt->nb);
++
++	if (rx_ctxt->pkt_len <= sizeof(uint16_t)) {
++		return -EINVAL;
++	}
++
+ 	return 0;
+ }
+

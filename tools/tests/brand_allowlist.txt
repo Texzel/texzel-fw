@@ -1,0 +1,3 @@
+# Strings that write the product name on purpose. The brand lint (tools/tests/test_brand.py) skips a line when the path glob
+# matches the file and the text appears on that line. Every entry needs a reason. Format:  path glob | text on the line | reason
+ports/zephyr/mf_kv.c | #define SUBTREE | The settings subtree of the stored rules, the NVS key texzel/rules. It is a stable identifier, not text that people read.

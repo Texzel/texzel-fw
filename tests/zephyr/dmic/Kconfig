@@ -1,0 +1,10 @@
+rsource "../../../brand/Kconfig.brand"
+
+mainmenu "$(MF_BRAND_NAME) firmware DMIC driver test"
+
+config TEST_DMIC_I2S
+	bool "The microphone is an I2S one (32 bit DMA words); otherwise a PDM one (16 bit samples)"
+
+rsource "../../../ports/zephyr/Kconfig"
+
+source "Kconfig.zephyr"

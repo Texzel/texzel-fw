@@ -1,0 +1,2 @@
+# Texzel out of tree drivers. Sourced through zephyr/module.yml.
+rsource "dmic/Kconfig.esp32_i2s"

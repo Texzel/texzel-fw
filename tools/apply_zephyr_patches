@@ -1,0 +1,8 @@
+#!/bin/sh
+# Zephyr itself needs the sdhc_spi CMD12 fix (patches/zephyr/, patches/zephyr_esp/). Idempotent; see tools/apply_patches.
+#   tools/apply_zephyr_patches        the NCS workspace
+#   tools/apply_zephyr_patches esp    the ESP32-S3 workspace
+if [ "${1:-}" = esp ]; then
+    exec "$(dirname "$0")/apply_patches" zephyr_esp
+fi
+exec "$(dirname "$0")/apply_patches" zephyr

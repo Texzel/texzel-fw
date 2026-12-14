@@ -1,0 +1,82 @@
+/*
+ * ESP32-S3-DevKitC-1 with an I2S MEMS microphone (INMP441, ICS-43434 or SPH0645 class) and a microSD module on SPI2. Wiring:
+ *
+ *   microphone   SCK GPIO4, WS GPIO5, SD GPIO6, L/R to GND (left slot), VDD 3V3 (1.8 V parts need a regulator), GND
+ *   microSD      CS GPIO10, MOSI GPIO11, SCLK GPIO12, MISO GPIO13, 3V3
+ *   button       BOOT (GPIO0)
+ *
+ * GPIO26 to 37 are left alone (flash, and the octal PSRAM of the N8R8 module), 19 and 20 are USB, 43 and 44 the console.
+ * The microphone is on the controller I2S0, which this overlay takes from the stock I2S driver for the DMIC driver of this module
+ * (drivers/dmic, binding texzel,esp32-i2s-dmic). A 24 bit microphone fills the top of a 32 bit word; the driver keeps the top 16 bits.
+ */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&pinctrl {
+	i2s0_mic: i2s0_mic {
+		group1 {
+			pinmux = <I2S0_I_BCK_GPIO4>,
+				 <I2S0_I_WS_GPIO5>,
+				 <I2S0_I_SD_GPIO6>;
+		};
+	};
+
+	/* The card's chip select is a plain GPIO (the stock default would hand GPIO10 to the SPI controller's own CS signal) */
+	spim2_card: spim2_card {
+		group1 {
+			pinmux = <SPIM2_MISO_GPIO13>,
+				 <SPIM2_SCLK_GPIO12>;
+		};
+
+		group2 {
+			pinmux = <SPIM2_MOSI_GPIO11>;
+			output-low;
+		};
+	};
+};
+
+/ {
+	aliases {
+		dmic0 = &i2s0;
+	};
+
+	zephyr,user {
+		button-gpios = <&gpio0 0 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;       /* BOOT */
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&i2s0 {
+	compatible = "texzel,esp32-i2s-dmic";
+	status = "okay";
+	pinctrl-0 = <&i2s0_mic>;
+	pinctrl-names = "default";
+	dma-names = "rx";
+	dmas = <&dma 2>;
+	mode = "i2s";
+	data-bits = <32>;
+	slot-bits = <32>;
+	mic-slot = "left";
+	i2s-format = "i2s";
+};
+
+&spi2 {
+	pinctrl-0 = <&spim2_card>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+
+	sdcard: sdcard@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		status = "okay";
+
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+			status = "okay";
+		};
+		spi-max-frequency = <20000000>;
+	};
+};

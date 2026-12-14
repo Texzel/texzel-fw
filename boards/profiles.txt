@@ -1,0 +1,11 @@
+# The device profile id of each image (docs/profiles.md). One line: image name, then the id. The file for an id is <profile dir>/<id>.json
+# (the profile dir is MF_PROFILE_DIR, default devices/ of the texzel-proto west project, modules/texzel-proto). tools/mfb and tools/check_profile read this file.
+# The ids are the ones of the server's device profiles. Change a line here, and nowhere else, when the server's profile registry changes one.
+sim          texzel/sim
+dk1          omi/dk1
+dk2          omi/dk2
+cv1          omi/cv1
+clip         seeed/respeaker-clip
+esp32s3      seeed/xiao-esp32s3-sense
+esp32s3_i2s  espressif/esp32s3-devkitc-i2s
+esp32s3_pdm  espressif/esp32s3-devkitm-pdm

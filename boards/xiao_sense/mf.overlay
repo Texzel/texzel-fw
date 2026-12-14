@@ -1,0 +1,145 @@
+/*
+ * Omi DK1 and DK2 on the Seeed XIAO nRF52840 Sense (build target xiao_ble/nrf52840/sense).
+ *
+ * Moved from the current firmware (texzel-app/omi/firmware/omi/boards/xiao_ble_nrf52840_sense.overlay) and cut down to what the six
+ * interfaces use. DK2: a microSD on the Adafruit 5769 Audio BFF (SPI3 at 24 MHz, no card detect line), a momentary button between D4
+ * (a permanent supply) and D5, a 250 mAh LiPo. The BFF's speaker amplifier, the retained RAM region and the vibration motor of the
+ * current firmware come back with their features (haptic, diagnostics).
+ *
+ *   D0 P0.02  microSD CS       D4 P0.04  button supply (held high)    D8  P1.13  SPI SCK
+ *   D5 P0.05  button input     D9 P1.14  SPI MISO                     D10 P1.15  SPI MOSI
+ */
+#include <zephyr/dt-bindings/gpio/nordic-nrf-gpio.h>
+
+/ {
+	/* How the port reads this board (ports/zephyr/mf_*.c). */
+	zephyr,user {
+		io-channels = <&adc 7>;                                 /* VBAT through the XIAO's divider, AIN7 on P0.31 */
+		battery-divider = <1510 510>;
+		/* No battery-enable-gpios: READ_BAT (P0.14) is held low by the hog below, so the divider is always on. */
+		charging-gpios = <&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;   /* the charger's status line is open drain: low while charging */
+		mic-supply = <&mic_rail>;                               /* the microphone's rail (P1.10), on while recording only */
+		mic-gain = <0x40>;                                      /* +12 dB, as Omi runs this board (0x28 is 0 dB, 0.5 dB a step) */
+		button-gpios = <&gpio0 5 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+		led-gpios = <&gpio0 26 GPIO_ACTIVE_LOW>;                /* the red LED */
+	};
+
+	aliases {
+		dmic0 = &pdm0;
+	};
+
+	/* The board's own node for the microphone rail (boards/seeed/xiao_ble/xiao_ble_nrf52840_sense.dts). It has no regulator-boot-on, so the
+	 * regulator driver leaves it off at boot; mf_audio_dmic.c switches it through mic-supply above. */
+	mic_rail: msm261d3526hicpm-c-en {
+	};
+};
+
+/* Button supply: D4 high forever. A hog keeps it configured before any driver runs, and nRF52 outputs hold their level in System OFF,
+ * so the button can still wake the device. */
+&gpio0 {
+	button_supply {
+		gpio-hog;
+		gpios = <4 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "button-supply";
+	};
+
+	/* READ_BAT (P0.14) low forever. Seeed: with it high P0.31 can reach its 3.6 V limit and be damaged, and never while charging.
+	 * Low switches the battery divider on (about 3 uA). A hog sets the level before any driver runs. */
+	read_bat {
+		gpio-hog;
+		gpios = <14 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "read-bat";
+	};
+};
+
+&adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@7 {
+		reg = <7>;
+		zephyr,gain = "ADC_GAIN_1_6";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+		zephyr,input-positive = <NRF_SAADC_AIN7>;
+		zephyr,resolution = <12>;
+	};
+};
+
+&pinctrl {
+	spi3_sd_default: spi3_sd_default {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 13)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 15)>,
+				<NRF_PSEL(SPIM_MISO, 1, 14)>;
+		};
+	};
+	spi3_sd_sleep: spi3_sd_sleep {
+		group1 {
+			psels = <NRF_PSEL(SPIM_SCK, 1, 13)>,
+				<NRF_PSEL(SPIM_MOSI, 1, 15)>,
+				<NRF_PSEL(SPIM_MISO, 1, 14)>;
+			low-power-enable;
+		};
+	};
+
+	/* the Audio BFF's MAX98357A amplifier on I2S0 (D3 bit clock, D2 word clock, D1 data), as in the current firmware (boards/xiao_ble_nrf52840_sense.overlay). The DK1 has
+	 * no amplifier: CONFIG_MF_CUE_TONE is off there (dk1.conf) and the pins stay idle. */
+	i2s0_spk_default: i2s0_spk_default {
+		group1 {
+			psels = <NRF_PSEL(I2S_SCK_M, 0, 29)>,
+				<NRF_PSEL(I2S_LRCK_M, 0, 28)>,
+				<NRF_PSEL(I2S_SDOUT, 0, 3)>;
+		};
+	};
+	i2s0_spk_sleep: i2s0_spk_sleep {
+		group1 {
+			psels = <NRF_PSEL(I2S_SCK_M, 0, 29)>,
+				<NRF_PSEL(I2S_LRCK_M, 0, 28)>,
+				<NRF_PSEL(I2S_SDOUT, 0, 3)>;
+			low-power-enable;
+		};
+	};
+};
+
+&i2s0 {
+	status = "okay";
+	pinctrl-0 = <&i2s0_spk_default>;
+	pinctrl-1 = <&i2s0_spk_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+/* The board's spi2 and i2c1 sit on the same pads as the SD bus and the button. */
+&spi2 {
+	status = "disabled";
+};
+&i2c1 {
+	status = "disabled";
+};
+
+&spi3 {
+	compatible = "nordic,nrf-spim";
+	status = "okay";
+	pinctrl-0 = <&spi3_sd_default>;
+	pinctrl-1 = <&spi3_sd_sleep>;
+	pinctrl-names = "default", "sleep";
+	cs-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+
+	sdhc0: sdhc@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		status = "okay";
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+			status = "okay";
+		};
+		spi-max-frequency = <24000000>;
+	};
+};
+
+&pdm0 {
+	status = "okay";
+};

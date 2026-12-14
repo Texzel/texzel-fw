@@ -1,0 +1,25 @@
+diff --git a/zephyr/esp32s3/include/bt/esp_bt.h b/zephyr/esp32s3/include/bt/esp_bt.h
+index c3a6b8c..ed4ab1e 100644
+--- a/zephyr/esp32s3/include/bt/esp_bt.h
++++ b/zephyr/esp32s3/include/bt/esp_bt.h
+@@ -168,8 +168,20 @@ typedef void (* btdm_vnd_ol_task_func_t)(void *param);
+ 
+ /* Zephyr hardcoded values that those not require Kconfig */
+ #define CONFIG_ESP32_BT_CTLR_MODE_EFF 1
++#ifdef CONFIG_ESP32_BT_CTLR_SLEEP_MODE_1
++#define CONFIG_ESP32_BT_CTLR_SLEEP_MODE_EFF 1
++#else
+ #define CONFIG_ESP32_BT_CTLR_SLEEP_MODE_EFF 0
++#endif
++#if defined(CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_EXT_32K_XTAL)
++#define CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_EFF 2
++#elif defined(CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_RTC_SLOW)
++#define CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_EFF 3
++#elif defined(CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_MAIN_XTAL)
++#define CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_EFF 1
++#else
+ #define CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_EFF 0
++#endif
+ #define CONFIG_BT_LE_50_FEATURES_SUPPORTED 1
+ #define CONFIG_ESP32_BT_CTLR_HCI_TL_EFF 1
+ 

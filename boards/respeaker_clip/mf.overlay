@@ -1,0 +1,58 @@
+/*
+ * reSpeaker Clip: how the port reads this board (ports/zephyr/mf_*.c). The board itself is Seeed's (SD on SPI4 through SDHC-SPI as
+ * disk "SD", the PDM microphone as dmic0). The card is the factory microSD inside the case, with no detect line (a missing card is a failed
+ * mount); the 8 MB SPI flash is Seeed's own settings store and is not used for recording. Pins here are read from Seeed's board files and confirmed when the hardware arrives.
+ *
+ * This file wires what the Clip needs beyond the DMIC and the disk, all through nodes of Seeed's own devicetree:
+ *   mic-supply        the microphone's 1.8 V rail, nPM1300 LDO1. The DMIC API does not switch it, so the port does with the microphone.
+ *   pdm-enable-gpios  P1.14, the level shifter on the PDM lines (Seeed's application drives it high with the rail).
+ *   sd-supply         the card's 3.3 V rail, nPM1300 LDO2, off at boot (regulator-boot-off): the port enables it before the first card access.
+ *   charger           the nPM1300 charger: battery voltage from its fuel gauge channel, charging from its status bits or USB power.
+ * It also wires the vibration motor: P1.06 drives the nPM1300 GPIO1, which enables its BUCK1 (the pin and the PMIC setup are Seeed's, read from their board files; unconfirmed on a unit).
+ */
+/ {
+	zephyr,user {
+		button-gpios = <&gpio1 15 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+		haptic-gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>;                   /* the vibration motor, through the PMIC */
+		mic-supply = <&npm1300_ldo1>;
+		mic-gain = <0x48>;                                            /* +16 dB, as Seeed runs this board (0x28 is 0 dB, 0.5 dB a step) */
+		pdm-enable-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+		sd-supply = <&npm1300_ldo2>;
+		charger = <&npm1300_charger>;
+	};
+};
+
+/*
+ * The crash note and the watchdog record (ports/zephyr/mf_wdt.c, docs/safe-mode.md): 4 KB of RAM that the application's linker does not use and the stock MCUboot does not write. The loader
+ * fills its flash simulator array (256 KB from 0x20000000, ending about 0x2004b000) with 0xFF at every reset, which a plain noinit variable of the application can lie in. This area is
+ * below the network core's update area (pcd_sram, 0x2006e000) and above the loader. sram_retained_mem in pm_static_stock.yml keeps the application's RAM out of it.
+ */
+/ {
+	/* the board's one zephyr,memory-region node: ports/zephyr/mf_wdt.c puts the note in it */
+	sram@2006d000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x2006d000 DT_SIZE_K(4)>;
+		zephyr,memory-region = "MfNoteRam";
+		status = "okay";
+	};
+};
+
+/*
+ * the secure storage that keeps the device key (CONFIG_SECURE_STORAGE, settings backend) needs a storage partition in the devicetree. Seeed's
+ * board has none, because the partition manager places the settings (settings_storage, 0xfc000 to 0xfe000, see the built partitions.yml). This node names that same
+ * area, so the storage and the settings share it as they do on the other nRF boards.
+ */
+&flash0 {
+	partitions {
+		storage_partition: partition@fc000 {
+			label = "storage";
+			reg = <0xfc000 0x2000>;
+		};
+	};
+};
+
+/* No console on the wires: a serial port that is on keeps the high speed clock running (Seeed measured about 570 uA). The update port
+ * and the logging build are on USB. */
+&uart0 {
+	status = "disabled";
+};

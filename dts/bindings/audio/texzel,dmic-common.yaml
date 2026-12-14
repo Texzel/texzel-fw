@@ -1,0 +1,78 @@
+# Copyright (c) Texzel
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  What a board fixes about the microphone on an ESP32-S3 I2S receiver, shared by the driver
+  (texzel,esp32-i2s-dmic) and its native_sim stand in (texzel,dmic-sim). The rate, the block size and the number
+  of channels come from the application through the DMIC API; the wiring comes from here.
+
+properties:
+  mode:
+    type: string
+    required: true
+    enum:
+      - "pdm"
+      - "i2s"
+    description: |
+      pdm: a PDM microphone on the receiver's PDM input. The hardware filter turns the bit stream into 16 bit samples.
+      i2s: an I2S microphone (Philips or left justified). The receiver is the bit clock and word select master.
+
+  mic-slot:
+    type: string
+    default: "left"
+    enum:
+      - "left"
+      - "right"
+    description: |
+      The slot the microphone drives when one channel is read (a PDM microphone's select pin, an I2S microphone's L/R pin).
+
+  pdm-downsample:
+    type: int
+    default: 8
+    enum:
+      - 8
+      - 16
+    description: |
+      PDM only. How many PDM bits make a sample. 8 puts the PDM clock at 64 times the sample rate, 16 at 128 times
+      (a microphone that needs a clock above 2 MHz at 16 kHz).
+
+  data-bits:
+    type: int
+    default: 32
+    enum:
+      - 16
+      - 32
+    description: |
+      I2S only. The width of the samples in the DMA buffer. A 24 bit microphone fills the top 24 bits of a 32 bit word and the
+      driver keeps the top 16 bits. PDM always delivers 16.
+
+  slot-bits:
+    type: int
+    default: 32
+    enum:
+      - 16
+      - 32
+    description: I2S only. Bits per slot on the wire (the bit clock is two slots of this many bits per sample).
+
+  i2s-format:
+    type: string
+    default: "i2s"
+    enum:
+      - "i2s"
+      - "left-justified"
+    description: I2S only. Philips (i2s) starts data one bit clock after the word select edge, left-justified starts it on the edge.
+
+  clock-source:
+    type: string
+    default: "pll"
+    enum:
+      - "pll"
+      - "xtal"
+    description: |
+      The clock the receiver divides. pll is the 160 MHz PLL (ESP-IDF's default). xtal is the 40 MHz crystal, which needs
+      no PLL while the microphone runs (a clock that cannot make every rate: the driver refuses one it cannot divide to).
+
+  queue-size:
+    type: int
+    default: 4
+    description: Blocks held for dmic_read() before the driver drops the next one.

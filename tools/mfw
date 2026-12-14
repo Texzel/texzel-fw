@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs west inside the texzel-fw workspace with the toolchain from docs/building.md.
+#   tools/mfw build -b native_sim/native/64 -d <dir> texzel-fw/app
+# Every path can be overridden from the environment; the defaults are the ones the build notes in docs/building.md set up.
+MF_WS="${MF_WS:-$HOME/ncs/mf-ws335}"
+MF_VENV="${MF_VENV:-$HOME/ncs/venv-3.3.0}"
+ZEPHYR_SDK_INSTALL_DIR="${ZEPHYR_SDK_INSTALL_DIR:-$HOME/zephyr-sdk/zephyr-sdk-0.17.4}"
+export ZEPHYR_SDK_INSTALL_DIR
+export ZEPHYR_TOOLCHAIN_VARIANT="${ZEPHYR_TOOLCHAIN_VARIANT:-zephyr}"
+export PATH="$MF_VENV/bin:$PATH"
+cd "$MF_WS" || exit 1
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = update ]; then
+    west "$@" || exit $?
+    # west cannot apply patches: the workspace's modules get theirs here, so a fresh update never leaves them out
+    if [ "$MF_WS" = "${MF_ESP_WS:-$HOME/ncs/mf-esp}" ]; then
+        "$here/apply_esp_patches" || exit $?
+        exec "$here/apply_zephyr_patches" esp
+    fi
+    exec "$here/apply_zephyr_patches"
+fi
+exec west "$@"

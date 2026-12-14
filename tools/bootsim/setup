@@ -1,0 +1,54 @@
+#!/bin/sh
+# Prepares the MCUboot simulator for our layouts (docs/update-tests.md). Idempotent.
+#
+#   tools/bootsim/setup
+#
+# MCUboot's own simulator (bootloader/mcuboot/sim in the west workspace) is a Rust harness around the real bootutil C code. It cannot be used
+# in place, for three reasons this script works around without touching the workspace:
+#   1. its build looks for mbedTLS in ext/mbedtls, which is an empty submodule folder in the NCS checkout (west does not fetch it);
+#   2. it compiles with MCUBOOT_MAX_IMG_SECTORS 128, and our slots have 240 (CV1, Clip) and 336 (ESP32-S3) sectors, so the number must be ours;
+#   3. it has no way to describe a layout of ours, to run on images made by imgtool, or to call boot_set_pending and boot_set_confirmed.
+# So tools/bootsim/mcuboot-view (ignored by git) is a small tree whose boot/ and ext/ are links into the workspace and whose sim/ is a copy with three
+# edits: build.rs reads MF_BOOTSIM_MAX_IMG_SECTORS and MF_BOOTSIM_DEFINES, and csupport/mf_shim.c (ours) is compiled in. bootutil itself, the code
+# that decides what boots, is the workspace's, unchanged.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+WS="${MF_WS:-$HOME/ncs/mf-ws335}"
+MB="$WS/bootloader/mcuboot"
+VIEW="$HERE/mcuboot-view"
+for need in "$MB/sim/Cargo.toml" "$MB/boot/bootutil"; do
+    [ -e "$need" ] || { echo "bootsim/setup: $need is missing (west workspace of docs/building.md)" >&2; exit 2; }
+done
+# mbedTLS: the revision MCUboot pins for its simulator (the workspace's own mbedTLS is a newer generation the simulator's sources do not match).
+# Fetched once, by revision, into the build cache.
+TLS="${MF_OUT:-$HOME/.cache/mf-build}/bootsim/mbedtls"
+PIN="$(git -C "$MB" ls-tree HEAD ext/mbedtls | awk '{print $3}')"
+if [ "$(git -C "$TLS" rev-parse HEAD 2>/dev/null)" != "$PIN" ]; then
+    mkdir -p "$TLS"
+    git -C "$TLS" init -q
+    git -C "$TLS" fetch -q --depth 1 https://github.com/Mbed-TLS/mbedtls "$PIN" || { echo "bootsim/setup: could not fetch mbedTLS $PIN" >&2; exit 2; }
+    git -C "$TLS" checkout -q FETCH_HEAD
+fi
+mkdir -p "$VIEW/ext"
+rm -rf "$VIEW/sim"
+cp -r "$MB/sim" "$VIEW/sim"
+rm -rf "$VIEW/sim/target"
+ln -sfn "$MB/boot" "$VIEW/boot"
+for d in fiat mbedtls-asn1 tinycrypt tinycrypt-sha512; do
+    ln -sfn "$MB/ext/$d" "$VIEW/ext/$d"
+done
+ln -sfn "$TLS" "$VIEW/ext/mbedtls"
+cp "$HERE/csupport/mf_shim.c" "$VIEW/sim/mcuboot-sys/csupport/mf_shim.c"
+BR="$VIEW/sim/mcuboot-sys/build.rs"
+sed -i 's|    conf.conf.define("MCUBOOT_MAX_IMG_SECTORS", Some("128"));|    let max_sectors = env::var("MF_BOOTSIM_MAX_IMG_SECTORS").unwrap_or_else(\|_\| "128".to_string());\n    println!("cargo:rerun-if-env-changed=MF_BOOTSIM_MAX_IMG_SECTORS");\n    println!("cargo:rerun-if-env-changed=MF_BOOTSIM_DEFINES");\n    conf.conf.define("MCUBOOT_MAX_IMG_SECTORS", Some(max_sectors.as_str()));\n    for d in env::var("MF_BOOTSIM_DEFINES").unwrap_or_default().split(\x27,\x27).filter(\|d\| !d.is_empty()) {\n        conf.conf.define(d, None);\n    }|' "$BR"
+sed -i 's|    conf.file("csupport/run.c");|    conf.file("csupport/run.c");\n    conf.file("csupport/mf_shim.c");|' "$BR"
+# the workspace's bootutil is NCS's fork and trips warnings that the upstream simulator's -Werror turns into errors (unused parameters in empty hooks)
+sed -i '/conf.conf.flag("-Werror");/d' "$BR"
+# the simulator only ever built downgrade prevention with overwrite only; MCUboot's loader also has it for the swap modes (check_downgrade_prevention in loader.c), which the CV1 now uses
+sed -i 's|    if downgrade_prevention \&\& !overwrite_only {|    if false {|' "$BR"
+# a power cut in the middle of a write: flash_area_write calls mf_torn_write (csupport/mf_shim.c) before it abandons the boot
+RUN="$VIEW/sim/mcuboot-sys/csupport/run.c"
+sed -i 's|^int flash_area_write(const struct flash_area \*area, uint32_t off, const void \*src,|void mf_torn_write(uint8_t dev, uint32_t off, const void *src, uint32_t len);\nint flash_area_write(const struct flash_area *area, uint32_t off, const void *src,|' "$RUN"
+sed -i '/^int flash_area_write/,/^}/ s|        ctx->jumped++;|        mf_torn_write(area->fa_device_id, area->fa_off + off, src, len);\n        ctx->jumped++;|' "$RUN"
+grep -q "mf_torn_write(area" "$RUN" || { echo "bootsim/setup: the edit to run.c did not apply (the simulator changed?)" >&2; exit 1; }
+grep -q MF_BOOTSIM_MAX_IMG_SECTORS "$BR" && grep -q mf_shim "$BR" || { echo "bootsim/setup: the edits to build.rs did not apply (the simulator changed?)" >&2; exit 1; }
+echo "bootsim/setup: $VIEW ready (mcuboot at $(git -C "$MB" rev-parse --short HEAD))"

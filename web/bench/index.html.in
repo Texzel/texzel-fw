@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Template. tools/gen_brand.py writes index.html from this file and brand/brand.json. Edit this file, not index.html. -->
+<title>{{name}} field diagnostics</title>
+<style>
+  :root {
+{{colors_light}}
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+{{colors_dark}}
+    }
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0; padding: 12px 16px 40px; background: var(--bg); color: var(--fg);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 4px 0 2px; }
+  h2 { font-size: 14px; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--rule); }
+  p { margin: 4px 0; }
+  .muted { color: var(--muted); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  button, .filebtn {
+    font: inherit; color: var(--fg); background: var(--btn); border: 1px solid var(--fg);
+    border-radius: 3px; padding: 5px 10px; cursor: pointer;
+  }
+  button:disabled { color: var(--muted); border-color: var(--rule); cursor: default; }
+  button:focus-visible, .filebtn:focus-within, input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  .filebtn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .filebtn { position: relative; display: inline-block; }
+  label { display: inline-flex; gap: 5px; align-items: center; }
+  input[type=text] {
+    font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--rule);
+    border-radius: 3px; padding: 4px 6px; width: 21em; max-width: 100%;
+  }
+  #status { min-height: 1.4em; margin: 6px 0; font-weight: 600; }
+  #log {
+    height: 140px; overflow: auto; border: 1px solid var(--rule); border-radius: 3px; padding: 6px 8px;
+    white-space: pre-wrap; word-break: break-word; background: var(--panel); font-size: 13px;
+  }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--rule); vertical-align: top; white-space: nowrap; }
+  td.num, th.num { text-align: right; padding-right: 14px; }
+  td.wrap { white-space: normal; }
+  th { font-weight: 600; border-bottom: 1px solid var(--fg); }
+  ul { margin: 4px 0; padding-left: 18px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{name}} field diagnostics</h1>
+  <p class="muted">Read the benchmark or log from the board, check it, and save a bundle that holds statistics only.</p>
+  <p id="support" class="muted"></p>
+
+  <div class="row">
+    <button id="btn-usb" type="button">Connect USB</button>
+    <button id="btn-ble" type="button">Connect Bluetooth</button>
+    <button id="btn-disconnect" type="button" disabled>Disconnect</button>
+    <button id="btn-tone" type="button">Play reference tone</button>
+    <label><input id="auto-tone" type="checkbox"> play it by itself when the board asks</label>
+    <label class="filebtn"><span>Open a saved file</span><input id="file" type="file" accept=".txt,.log,.mfdiag,text/plain"></label>
+  </div>
+  <div id="status" role="status" aria-live="polite">Not connected.</div>
+
+  <div id="ble-extras" class="row" hidden>
+    <button id="btn-throughput" type="button">Bluetooth throughput test</button>
+    <button id="btn-fetch" type="button">Fetch results over Bluetooth</button>
+    <button id="btn-log-on" type="button">Logging on</button>
+    <button id="btn-log-off" type="button">Logging off</button>
+    <button id="btn-clips-on" type="button">Allow audio clips</button>
+    <button id="btn-clear" type="button">Clear log</button>
+    <span id="ble-info" class="muted"></span>
+  </div>
+
+  <h2>Options</h2>
+  <div class="row">
+    <label>Tester id <input id="tester" type="text" readonly aria-label="Tester id"></label>
+    <button id="btn-newid" type="button">New id</button>
+  </div>
+  <div class="row" id="clips-row" hidden>
+    <label><input id="keep-clips" type="checkbox"> Keep audio clips in the bundle</label>
+    <span class="muted">This run recorded clips. Off means they are dropped.</span>
+  </div>
+  <p class="muted">The tester id is random, made on this computer, and is the only identity of a bundle.</p>
+
+  <h2>Progress</h2>
+  <div id="log" aria-live="off"></div>
+
+  <h2>Result</h2>
+  <div id="verdict" class="muted">Nothing received yet.</div>
+  <ul id="problems"></ul>
+  <div class="row">
+    <button id="btn-save-bundle" type="button" disabled>Save bundle (.mfdiag)</button>
+    <button id="btn-save-raw" type="button" disabled>Save raw dump</button>
+  </div>
+  <div id="tables" class="scroll"></div>
+</main>
+<script src="brand.js"></script>
+<script src="schema.js"></script>
+<script src="mfdiag.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

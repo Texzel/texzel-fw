@@ -1,0 +1,8 @@
+# Patches for hal_espressif (the ESP32-S3 Bluetooth controller), against the revision the ESP workspace pins (west.yml). See tools/apply_patches.
+# 0001: the controller's modem sleep mode and sleep clock are hard coded to 0 in zephyr/esp32s3/include/bt/esp_bt.h. The patch reads them
+# from Kconfig (CONFIG_ESP32_BT_CTLR_SLEEP_MODE_1 and CONFIG_ESP32_BT_CTLR_SLEEP_CLOCK_*, defined in ports/zephyr/Kconfig).
+# The marker is the hard coded line: when it disappears from upstream, upstream has its own option and the patch is reported as unneeded.
+workspace=esp
+path=modules/hal/espressif
+revision=af6cfa2e3e7098b596062ab516b80a48a7ba7332
+patch=0001-bt-sleep-from-kconfig.patch|zephyr/esp32s3/include/bt/esp_bt.h|#define CONFIG_ESP32_BT_CTLR_SLEEP_MODE_EFF 0

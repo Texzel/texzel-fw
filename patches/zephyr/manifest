@@ -1,0 +1,21 @@
+# Patches for Zephyr itself in the NCS workspace (sdk-zephyr). See tools/apply_patches.
+# 0001: the SD card's reply to CMD12 can start partway through a byte. Zephyr's sdhc_spi skips every byte with its top bit set, so
+# it misses the start of the reply, reads the tail as "illegal command" and fails every multiple block read. The fix is the one of the Omi project
+# (commit db909cf58, Apache-2.0, see NOTICE) applied to this driver rather than a copy of the whole file.
+# The marker is empty on purpose: the patch has to apply, or be applied, or the script stops.
+workspace=ncs
+path=zephyr
+revision=fd9204a02d52630660ce8d729945a4dd743feabf
+patch=0001-sdhc-spi-cmd12-shifted-reply.patch|drivers/sdhc/sdhc_spi.c|
+# 0002: the Zephyr 4.4 backport (zephyr PR 122108, Apache-2.0, authors kept in the file) of the fix for zephyr issue 122092: when the HCI driver
+# fails a send, the host disconnected inline, waited on itself and then asserted (a reboot in the middle of a recording with CONFIG_ASSERT=y).
+patch=0002-bt-host-disconnect-after-tx-failure.patch|subsys/bluetooth/host/conn.c|
+# 0003: zephyr PR 111314 as merged (Apache-2.0, authors kept in the file): settings over NVS wrote a NUL past the name buffer when a stored name was as long
+# as the buffer or longer. mf_kv.c loads its setting through that code. The marker is empty: no line of the file goes away when upstream has the fix, so it has to apply or be applied.
+patch=0003-settings-nvs-guard-name-nul-store.patch|subsys/settings/src/settings_nvs.c|
+# 0004: zephyr commit fe111def (Apache-2.0, author kept in the file), written for subsys/fs/nvs/nvs.c of this tree: NVS recovery missed a delete entry in the last slot of a sector.
+patch=0004-nvs-recover-trailing-delete-ate.patch|subsys/fs/nvs/nvs.c|	while (ate_end_addr > data_end_addr) {
+# 0005: zephyr commit f7fc3e77 (CVE-2026-18747, Apache-2.0, author kept in the file): the MCUmgr serial transport read about 64 KB past its buffer after a frame that
+# declared a packet length of 0 or 1. The marker is empty: the line that gets the check stays after the fix, so it has to apply or be applied. The ESP32-S3 images do not build this
+# transport (no MCUMGR_TRANSPORT_UART), so patches/zephyr_esp has no counterpart.
+patch=0005-mcumgr-serial-minimum-receive-size.patch|subsys/mgmt/mcumgr/transport/src/serial_util.c|

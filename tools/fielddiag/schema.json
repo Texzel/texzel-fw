@@ -1,0 +1,854 @@
+{
+ "version": 1,
+ "phases": [
+  "quiet",
+  "tone",
+  "opus",
+  "card",
+  "wake",
+  "idle",
+  "adv",
+  "rec",
+  "conn",
+  "ble"
+ ],
+ "kinds": {
+  "hdr": {
+   "fields": {
+    "fmt": {
+     "t": "int",
+     "req": true,
+     "min": 1,
+     "max": 1
+    },
+    "mode": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "bench",
+      "log"
+     ]
+    },
+    "fw": {
+     "t": "str",
+     "req": true
+    },
+    "model": {
+     "t": "str"
+    },
+    "board": {
+     "t": "str",
+     "req": true
+    },
+    "mcu": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "nrf52840",
+      "nrf5340",
+      "esp32s3",
+      "native_sim"
+     ]
+    },
+    "encoder": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "opus",
+      "stub"
+     ]
+    },
+    "sim": {
+     "t": "bool",
+     "req": true
+    },
+    "clips": {
+     "t": "bool",
+     "req": true
+    },
+    "scale": {
+     "t": "int",
+     "req": true,
+     "min": 1,
+     "max": 1000
+    },
+    "reset": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "power",
+      "pin",
+      "watchdog",
+      "soft",
+      "brownout",
+      "other"
+     ]
+    },
+    "caps": {
+     "t": "obj",
+     "f": {
+      "battery_sensing": {
+       "t": "bool"
+      },
+      "board": {
+       "t": "str"
+      },
+      "buttons": {
+       "t": "int",
+       "min": 0,
+       "max": 255
+      },
+      "fw_version": {
+       "t": "str"
+      },
+      "mic": {
+       "t": "obj",
+       "f": {
+        "hw_wake": {
+         "t": "bool"
+        },
+        "kind": {
+         "t": "str"
+        }
+       }
+      },
+      "model": {
+       "t": "str"
+      },
+      "motion": {
+       "t": "bool"
+      },
+      "priority_classes": {
+       "t": "int",
+       "min": 0,
+       "max": 255
+      },
+      "protocol": {
+       "t": "int",
+       "min": 0,
+       "max": 65535
+      },
+      "ptt": {
+       "t": "obj",
+       "f": {
+        "gestures": {
+         "t": "arr",
+         "items": {
+          "t": "str"
+         }
+        },
+        "haptic": {
+         "t": "bool"
+        },
+        "max_s": {
+         "t": "int",
+         "min": 0,
+         "max": 255
+        }
+       }
+      },
+      "ram_tier": {
+       "t": "str"
+      },
+      "storage": {
+       "t": "obj",
+       "f": {
+        "bytes": {
+         "t": "int",
+         "min": 0
+        },
+        "card_detect": {
+         "t": "bool"
+        },
+        "hours": {
+         "t": "int",
+         "min": 0
+        },
+        "kind": {
+         "t": "str"
+        },
+        "removable": {
+         "t": "bool"
+        }
+       }
+      },
+      "wifi": {
+       "t": "bool"
+      }
+     }
+    }
+   }
+  },
+  "phase": {
+   "side": "bench",
+   "fields": {
+    "name": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "quiet",
+      "tone",
+      "opus",
+      "card",
+      "wake",
+      "idle",
+      "adv",
+      "rec",
+      "conn",
+      "ble"
+     ]
+    },
+    "ms": {
+     "t": "int",
+     "req": true,
+     "min": 0,
+     "max": 864000000
+    },
+    "mv0": {
+     "t": "int",
+     "null": true,
+     "min": 0,
+     "max": 6000
+    },
+    "mv1": {
+     "t": "int",
+     "null": true,
+     "min": 0,
+     "max": 6000
+    },
+    "pct0": {
+     "t": "int",
+     "null": true,
+     "min": 0,
+     "max": 100
+    },
+    "pct1": {
+     "t": "int",
+     "null": true,
+     "min": 0,
+     "max": 100
+    },
+    "ma": {
+     "t": "num",
+     "null": true,
+     "min": 0,
+     "max": 5000
+    }
+   }
+  },
+  "metric": {
+   "side": "bench",
+   "fields": {
+    "name": {
+     "t": "str",
+     "req": true
+    },
+    "u": {
+     "t": "str",
+     "req": true
+    },
+    "v": {
+     "t": "num",
+     "req": true
+    },
+    "n": {
+     "t": "int",
+     "min": 0
+    }
+   }
+  },
+  "stat": {
+   "side": "bench",
+   "fields": {
+    "name": {
+     "t": "str",
+     "req": true
+    },
+    "u": {
+     "t": "str",
+     "req": true
+    },
+    "n": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "min": {
+     "t": "num",
+     "req": true
+    },
+    "med": {
+     "t": "num",
+     "req": true
+    },
+    "p95": {
+     "t": "num",
+     "req": true
+    },
+    "max": {
+     "t": "num",
+     "req": true
+    },
+    "mean": {
+     "t": "num"
+    }
+   }
+  },
+  "skip": {
+   "side": "bench",
+   "fields": {
+    "name": {
+     "t": "str",
+     "req": true
+    },
+    "why": {
+     "t": "str",
+     "req": true
+    }
+   }
+  },
+  "note": {
+   "fields": {
+    "text": {
+     "t": "str",
+     "req": true
+    }
+   }
+  },
+  "done": {
+   "side": "bench",
+   "fields": {
+    "ms": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "phases": {
+     "t": "int",
+     "req": true,
+     "min": 0,
+     "max": 10
+    },
+    "skipped": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    }
+   }
+  },
+  "boot": {
+   "side": "log",
+   "fields": {
+    "b": {
+     "t": "int",
+     "req": true,
+     "min": 1
+    },
+    "t": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "reset": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "power",
+      "pin",
+      "watchdog",
+      "soft",
+      "brownout",
+      "other"
+     ]
+    }
+   }
+  },
+  "min": {
+   "side": "log",
+   "fields": {
+    "b": {
+     "t": "int",
+     "req": true,
+     "min": 1
+    },
+    "t": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "mv": {
+     "t": "int",
+     "req": true,
+     "null": true,
+     "min": 0,
+     "max": 6000
+    },
+    "pct": {
+     "t": "int",
+     "req": true,
+     "null": true,
+     "min": 0,
+     "max": 100
+    },
+    "chg": {
+     "t": "int",
+     "req": true,
+     "min": 0,
+     "max": 1
+    },
+    "floor": {
+     "t": "num",
+     "req": true,
+     "min": -150,
+     "max": 0
+    },
+    "frames": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "voiced": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "trig": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "hang": {
+     "t": "int",
+     "min": 0
+    },
+    "rej_band": {
+     "t": "int",
+     "min": 0
+    },
+    "rej_short": {
+     "t": "int",
+     "min": 0
+    },
+    "stall_ms": {
+     "t": "int",
+     "min": 0
+    },
+    "adv": {
+     "t": "str"
+    }
+   }
+  },
+  "conn": {
+   "side": "log",
+   "fields": {
+    "b": {
+     "t": "int",
+     "req": true,
+     "min": 1
+    },
+    "t": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "ev": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "up",
+      "down"
+     ]
+    },
+    "dur_s": {
+     "t": "int",
+     "min": 0
+    }
+   }
+  },
+  "xfer": {
+   "side": "log",
+   "fields": {
+    "b": {
+     "t": "int",
+     "req": true,
+     "min": 1
+    },
+    "t": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "bytes": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "ms": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "retries": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    }
+   }
+  },
+  "clip": {
+   "side": "log",
+   "fields": {
+    "b": {
+     "t": "int",
+     "req": true,
+     "min": 1
+    },
+    "t": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "why": {
+     "t": "str"
+    },
+    "fmt": {
+     "t": "str"
+    },
+    "ms": {
+     "t": "int",
+     "min": 0
+    },
+    "b64": {
+     "t": "str"
+    }
+   }
+  },
+  "manifest": {
+   "fields": {
+    "mfdiag": {
+     "t": "int",
+     "req": true,
+     "min": 1,
+     "max": 1
+    },
+    "kind": {
+     "t": "str",
+     "req": true,
+     "enum": [
+      "bench",
+      "log"
+     ]
+    },
+    "tester": {
+     "t": "str",
+     "req": true,
+     "re": "^[0-9a-f]{32}$"
+    },
+    "created": {
+     "t": "str",
+     "req": true,
+     "re": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "tool": {
+     "t": "str",
+     "req": true
+    },
+    "source": {
+     "t": "obj",
+     "req": true,
+     "like": "hdr"
+    },
+    "opt": {
+     "t": "obj",
+     "req": true,
+     "f": {
+      "clips": {
+       "t": "bool",
+       "req": true
+      }
+     }
+    }
+   }
+  },
+  "trailer": {
+   "fields": {
+    "lines": {
+     "t": "int",
+     "req": true,
+     "min": 0
+    },
+    "crc32": {
+     "t": "str",
+     "req": true,
+     "re": "^[0-9a-f]{8}$"
+    }
+   }
+  }
+ },
+ "metrics": [
+  {
+   "name": "boot.ms",
+   "kind": "metric",
+   "unit": "ms",
+   "min": 0,
+   "max": 60000,
+   "required": true
+  },
+  {
+   "name": "boot.mic_ms",
+   "kind": "metric",
+   "unit": "ms",
+   "min": 0,
+   "max": 60000,
+   "required": true
+  },
+  {
+   "name": "mic.noise_dbfs",
+   "kind": "metric",
+   "unit": "dBFS",
+   "min": -120,
+   "max": 0,
+   "required": true
+  },
+  {
+   "name": "mic.noise_p95_dbfs",
+   "kind": "metric",
+   "unit": "dBFS",
+   "min": -120,
+   "max": 0,
+   "required": true
+  },
+  {
+   "name": "mic.dc_lsb",
+   "kind": "metric",
+   "unit": "lsb",
+   "min": -32768,
+   "max": 32767,
+   "required": true
+  },
+  {
+   "name": "mic.tone_dbfs",
+   "kind": "metric",
+   "unit": "dBFS",
+   "min": -120,
+   "max": 0,
+   "required": false
+  },
+  {
+   "name": "mic.tone_peak",
+   "kind": "metric",
+   "unit": "lsb",
+   "min": 0,
+   "max": 32767,
+   "required": false
+  },
+  {
+   "name": "mic.snr_db",
+   "kind": "metric",
+   "unit": "dB",
+   "min": -20,
+   "max": 120,
+   "required": false
+  },
+  {
+   "name": "mic.clipped_frames",
+   "kind": "metric",
+   "unit": "count",
+   "min": 0,
+   "max": 100000,
+   "required": false
+  },
+  {
+   "name": "mic.lost_samples",
+   "kind": "metric",
+   "unit": "samples",
+   "min": 0,
+   "max": 4294967295,
+   "required": true
+  },
+  {
+   "name": "mic.gap_events",
+   "kind": "metric",
+   "unit": "count",
+   "min": 0,
+   "max": 4294967295,
+   "required": true
+  },
+  {
+   "name": "mic.longest_gap_samples",
+   "kind": "metric",
+   "unit": "samples",
+   "min": 0,
+   "max": 4294967295,
+   "required": true
+  },
+  {
+   "name": "opus.encode_us",
+   "kind": "stat",
+   "unit": "us",
+   "min": 0,
+   "max": 100000,
+   "required": true
+  },
+  {
+   "name": "opus.cpu_pct",
+   "kind": "metric",
+   "unit": "percent",
+   "min": 0,
+   "max": 1000,
+   "required": true
+  },
+  {
+   "name": "opus.bytes_per_s",
+   "kind": "metric",
+   "unit": "B/s",
+   "min": 0,
+   "max": 100000,
+   "required": true
+  },
+  {
+   "name": "card.size_mb",
+   "kind": "metric",
+   "unit": "MB",
+   "min": 0,
+   "max": 4194304,
+   "required": true
+  },
+  {
+   "name": "card.init_ms",
+   "kind": "metric",
+   "unit": "ms",
+   "min": 0,
+   "max": 60000,
+   "required": true
+  },
+  {
+   "name": "card.write_us",
+   "kind": "stat",
+   "unit": "us",
+   "min": 0,
+   "max": 60000000,
+   "required": true
+  },
+  {
+   "name": "card.sync_ms",
+   "kind": "stat",
+   "unit": "ms",
+   "min": 0,
+   "max": 60000,
+   "required": true
+  },
+  {
+   "name": "card.write_kbps",
+   "kind": "metric",
+   "unit": "kB/s",
+   "min": 0,
+   "max": 100000,
+   "required": true
+  },
+  {
+   "name": "card.worst_stall_ms",
+   "kind": "metric",
+   "unit": "ms",
+   "min": 0,
+   "max": 60000,
+   "required": true
+  },
+  {
+   "name": "ble.connect_ms",
+   "kind": "metric",
+   "unit": "ms",
+   "min": 0,
+   "max": 600000,
+   "required": false
+  },
+  {
+   "name": "ble.mtu",
+   "kind": "metric",
+   "unit": "bytes",
+   "min": 23,
+   "max": 517,
+   "required": false
+  },
+  {
+   "name": "ble.interval_ms",
+   "kind": "metric",
+   "unit": "ms",
+   "min": 0,
+   "max": 4000,
+   "required": false
+  },
+  {
+   "name": "ble.throughput_kbps",
+   "kind": "metric",
+   "unit": "kbit/s",
+   "min": 0,
+   "max": 2000,
+   "required": false
+  },
+  {
+   "name": "ble.retries",
+   "kind": "metric",
+   "unit": "count",
+   "min": 0,
+   "max": 10000000,
+   "required": false
+  },
+  {
+   "name": "wake.latency_us",
+   "kind": "stat",
+   "unit": "us",
+   "min": 0,
+   "max": 1000000,
+   "required": true
+  },
+  {
+   "name": "clock.drift_ppm",
+   "kind": "metric",
+   "unit": "ppm",
+   "min": -5000,
+   "max": 5000,
+   "required": false
+  },
+  {
+   "name": "clock.span_s",
+   "kind": "metric",
+   "unit": "s",
+   "min": 0,
+   "max": 86400,
+   "required": false
+  },
+  {
+   "name": "mem.ram_static_kb",
+   "kind": "metric",
+   "unit": "kB",
+   "min": 0,
+   "max": 8192,
+   "required": false
+  },
+  {
+   "name": "mem.ram_total_kb",
+   "kind": "metric",
+   "unit": "kB",
+   "min": 0,
+   "max": 8192,
+   "required": false
+  },
+  {
+   "name": "mem.stack_used_b",
+   "kind": "metric",
+   "unit": "bytes",
+   "min": 0,
+   "max": 1048576,
+   "required": true
+  },
+  {
+   "name": "mem.stack_size_b",
+   "kind": "metric",
+   "unit": "bytes",
+   "min": 0,
+   "max": 1048576,
+   "required": true
+  }
+ ]
+}

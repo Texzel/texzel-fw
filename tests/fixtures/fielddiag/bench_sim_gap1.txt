@@ -1,0 +1,65 @@
+uart connected to pseudotty: /dev/pts/17
+*** Booting nRF Connect SDK v3.3.0-ba167d9f3db4 ***
+*** Using Zephyr OS v4.3.99-fd9204a02d52 ***
+# Texzel benchmark texzel-bench-0.1.0 on Omi DK2. It writes to the END of the card: use a spare card.
+# phase quiet
+# keep the room quiet for 1 seconds
+# phase tone
+# NEED tone
+# play a 1 kHz tone from a phone next to the board (the page does it), about 30 cm away, for 10 seconds
+# phase opus
+# phase card
+# phase wake
+# phase idle
+# phase adv
+# phase rec
+# phase ble
+# phase conn
+# done. Save the block below (the page does it).
+MFDIAG-BEGIN 1
+{"k":"hdr","fmt":1,"mode":"bench","fw":"texzel-bench-0.1.0","model":"Omi DK2","board":"xiao_sense","mcu":"native_sim","encoder":"opus","sim":true,"clips":false,"scale":5,"reset":"power","caps":{"battery_sensing":true,"board":"xiao_sense","buttons":1,"fw_version":"","mic":{"hw_wake":false,"kind":"pdm"},"model":"Omi DK2","motion":true,"priority_classes":3,"protocol":1,"ptt":{"gestures":["tap_tap","hold"],"haptic":false,"max_s":120},"ram_tier":"small","storage":{"bytes":32000000000,"card_detect":false,"hours":2133,"kind":"sd_card","removable":true},"wifi":false}}
+{"k":"metric","name":"boot.ms","u":"ms","v":0,"n":1}
+{"k":"metric","name":"boot.mic_ms","u":"ms","v":0,"n":1}
+{"k":"metric","name":"mic.noise_dbfs","u":"dBFS","v":-70.764,"n":74}
+{"k":"metric","name":"mic.noise_p95_dbfs","u":"dBFS","v":-70.39,"n":74}
+{"k":"metric","name":"mic.dc_lsb","u":"lsb","v":-0.038,"n":74}
+{"k":"phase","name":"quiet","ms":1500,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"metric","name":"mic.tone_dbfs","u":"dBFS","v":-15.258,"n":150}
+{"k":"metric","name":"mic.snr_db","u":"dB","v":55.506,"n":150}
+{"k":"metric","name":"mic.tone_peak","u":"lsb","v":8016,"n":150}
+{"k":"metric","name":"mic.clipped_frames","u":"count","v":0,"n":150}
+{"k":"phase","name":"tone","ms":4000,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"metric","name":"opus.cpu_pct","u":"percent","v":0.211,"n":50}
+{"k":"metric","name":"opus.bytes_per_s","u":"B/s","v":4030,"n":50}
+{"k":"stat","name":"opus.encode_us","u":"us","n":50,"min":40,"med":41,"p95":50,"max":64,"mean":42.32}
+{"k":"phase","name":"opus","ms":0,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"metric","name":"card.init_ms","u":"ms","v":0,"n":1}
+{"k":"metric","name":"card.size_mb","u":"MB","v":128,"n":1}
+{"k":"metric","name":"card.write_kbps","u":"kB/s","v":10852.127,"n":32}
+{"k":"metric","name":"card.worst_stall_ms","u":"ms","v":11,"n":32}
+{"k":"stat","name":"card.write_us","u":"us","n":32,"min":1,"med":2,"p95":11,"max":15,"mean":2.437}
+{"k":"stat","name":"card.sync_ms","u":"ms","n":2,"min":1,"med":6,"p95":11,"max":11,"mean":6}
+{"k":"phase","name":"card","ms":0,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"stat","name":"wake.latency_us","u":"us","n":200,"min":1000,"med":1000,"p95":1000,"max":1000,"mean":1000}
+{"k":"phase","name":"wake","ms":2200,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"phase","name":"idle","ms":6006,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"note","text":"no radio in this image: the advertising phase ran without it"}
+{"k":"phase","name":"adv","ms":6006,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"phase","name":"rec","ms":6000,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"phase","name":"ble","ms":2001,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"phase","name":"conn","ms":3003,"mv0":4150,"mv1":4150,"pct0":100,"pct1":100,"ma":null}
+{"k":"metric","name":"ble.connect_ms","u":"ms","v":1800,"n":1}
+{"k":"metric","name":"ble.mtu","u":"bytes","v":247,"n":1}
+{"k":"metric","name":"ble.interval_ms","u":"ms","v":30,"n":1}
+{"k":"metric","name":"ble.throughput_kbps","u":"kbit/s","v":380,"n":3200}
+{"k":"metric","name":"ble.retries","u":"count","v":14,"n":1}
+{"k":"metric","name":"mic.lost_samples","u":"samples","v":320,"n":684}
+{"k":"metric","name":"mic.gap_events","u":"count","v":1,"n":684}
+{"k":"metric","name":"mic.longest_gap_samples","u":"samples","v":320,"n":684}
+{"k":"note","text":"samples were lost between the microphone and the application: the recorder would have a hole in its audio"}
+{"k":"metric","name":"clock.drift_ppm","u":"ppm","v":19.989,"n":2}
+{"k":"metric","name":"clock.span_s","u":"s","v":30.715,"n":2}
+{"k":"metric","name":"mem.stack_used_b","u":"bytes","v":40,"n":1}
+{"k":"metric","name":"mem.stack_size_b","u":"bytes","v":24576,"n":1}
+{"k":"done","ms":30716,"phases":10,"skipped":0}
+MFDIAG-END crc=0c644cf6 lines=45

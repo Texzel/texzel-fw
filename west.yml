@@ -1,0 +1,31 @@
+# Pins the toolchain for every Nordic board (one SDK, one bootloader setup, one test setup) and pulls Seeed's
+# reSpeaker Clip sources (Apache 2.0) as a module that boards/respeaker_clip builds on.
+# The ESP32 S3 board (boards/xiao_esp32s3) uses upstream Zephyr; if nRF Connect SDK does not carry hal_espressif,
+# a second manifest adds it (docs/building.md).
+manifest:
+  version: "0.13"
+  remotes:
+    - name: ncs
+      url-base: https://github.com/nrfconnect
+    - name: seeed
+      url-base: https://github.com/Seeed-Studio
+    # texzel-proto is public on GitHub.
+    - name: texzel
+      url-base: https://github.com/Texzel
+  projects:
+    - name: nrf
+      remote: ncs
+      repo-path: sdk-nrf
+      revision: v3.3.5
+      import: true
+    - name: reSpeaker_Clip
+      remote: seeed
+      revision: v0.1.5
+      path: modules/respeaker_clip
+    # The device protocol: the shared fixtures (src/texzel_proto/fixtures) and the device profiles (devices/). tools/sync_fixtures.py and tools/mfb read them here.
+    - name: texzel-proto
+      remote: texzel
+      revision: v1.0.1
+      path: modules/texzel-proto
+  self:
+    path: texzel-fw

@@ -1,0 +1,42 @@
+# Copyright (c) Texzel
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  DMIC driver for the ESP32-S3 I2S controller, receive only: a PDM microphone or an I2S microphone.
+  A board takes the controller from the stock I2S driver by overriding the compatible of the controller's node:
+
+    &i2s0 {
+        compatible = "texzel,esp32-i2s-dmic";
+        status = "okay";
+        mode = "pdm";
+        ...
+    };
+
+compatible: "texzel,esp32-i2s-dmic"
+
+include: [base.yaml, pinctrl-device.yaml, "texzel,dmic-common.yaml"]
+
+properties:
+  reg:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  clocks:
+    required: true
+
+  dmas:
+    required: true
+    description: One DMA channel, named "rx" (the GDMA channel of the controller's receiver).
+
+  dma-names:
+    required: true
+
+  unit:
+    type: int
+    required: true
+    description: I2S unit number (0 or 1 on the ESP32-S3).

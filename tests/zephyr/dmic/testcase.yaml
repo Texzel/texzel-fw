@@ -1,0 +1,22 @@
+common:
+  platform_allow:
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags: texzel
+tests:
+  texzel.dmic.pdm.native_sim:
+    extra_args: DTC_OVERLAY_FILE=boards/dmic_pdm.overlay
+  # The XIAO ESP32S3 Sense: PDM, mono, left slot, down sampling 8, as boards/xiao_esp32s3/mf.overlay; the stand in has the same shape
+  texzel.dmic.pdm.xiao.native_sim:
+    extra_args: DTC_OVERLAY_FILE=boards/dmic_pdm.overlay
+  # The microphone's own sleep: the same stand in with the T5838's three pins on the GPIO emulator (boards/dmic_pdm_aad.overlay)
+  texzel.dmic.pdm.sleep.native_sim:
+    extra_args: DTC_OVERLAY_FILE="boards/dmic_pdm.overlay;boards/dmic_pdm_aad.overlay"
+    extra_configs:
+      - CONFIG_MF_MIC_SLEEP=y
+      - CONFIG_GPIO_EMUL=y
+  texzel.dmic.i2s.native_sim:
+    extra_args: DTC_OVERLAY_FILE=boards/dmic_i2s.overlay
+    extra_configs:
+      - CONFIG_TEST_DMIC_I2S=y

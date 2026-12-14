@@ -1,0 +1,11 @@
+tests:
+  texzel.bench.native_sim:
+    # The benchmark image builds for the simulator under Twister. Running it takes about 100 simulated seconds, which the simulator does in
+    # a second only with -no-rt (a Twister run is real time): the run is captured by `tools/mfb bench-sim` into
+    # tests/fixtures/fielddiag/bench_sim.txt, which the fielddiag tests parse, check and profile.
+    build_only: true
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags: texzel

@@ -1,0 +1,443 @@
+# The Zephyr port of the six interfaces (hal/mf_hal.h). Sourced by app/Kconfig.
+
+# The name comes from the brand source (brand/brand.json, made into this file by tools/gen_brand.py). The roots source it before
+# their mainmenu line too; a second read sets the same values.
+rsource "../../brand/Kconfig.brand"
+
+menu "$(MF_BRAND_NAME) firmware"
+
+config MF_BRAND_NAME
+	string
+	default "$(MF_BRAND_NAME)"
+	help
+	  The product name, for the text the firmware shows (the benchmark's console banner).
+
+# The Bluetooth name the board advertises. The port's Kconfig is read before Zephyr's, so this default is the one that applies;
+# a board's mf.conf must not set it (tools/check_board_conf.cmake).
+config BT_DEVICE_NAME
+	default "$(MF_BRAND_BLE_NAME)"
+
+choice MF_MODEL
+	prompt "Wearable this image is for"
+	default MF_MODEL_DK2
+
+config MF_MODEL_DK2
+	bool "Omi DK2 (XIAO nRF52840 Sense with the Audio BFF)"
+
+config MF_MODEL_DK1
+	bool "Omi DK1 (XIAO nRF52840 Sense)"
+
+config MF_MODEL_CV1
+	bool "Omi CV1 (nRF5340 with nRF7002)"
+
+config MF_MODEL_CLIP
+	bool "Seeed reSpeaker Clip (nRF5340 with nRF7002)"
+
+config MF_MODEL_XIAO_ESP32S3
+	bool "Seeed XIAO ESP32S3 Sense"
+
+config MF_MODEL_ESP32S3_I2S
+	bool "Generic ESP32-S3 (DevKitC-1) with an I2S microphone and an SPI card"
+
+config MF_MODEL_ESP32S3_PDM
+	bool "Generic ESP32-S3 (DevKitM-1) with a PDM microphone and an SPI card"
+
+endchoice
+
+config MF_SIM
+	bool "Stand ins for the hardware (a file backed card, simulated audio and Bluetooth)"
+	default y if ARCH_POSIX
+	help
+	  native_sim has no card, microphone or radio. This swaps the three interfaces that need them for a card file on the host, audio
+	  read from a recording (or generated) and a Bluetooth link held in memory. The core and the application are the same code.
+
+if MF_SIM
+
+config MF_SIM_CARD_PATH
+	string "Default path of the card file"
+	default "mf_card.img"
+	help
+	  Relative to where the executable runs. `--card=<path>` overrides it, `--card_sectors=<n>` sets the size (default 262144, 128 MB),
+	  and `--card_rm` deletes the file when the run ends.
+
+config MF_SIM_CARD_FRESH
+	bool "Start every run with a blank card and delete the file at the end"
+	help
+	  For the tests, which must not see what an earlier run left.
+
+config MF_SIM_AUDIO_PATH
+	string "Default recording the simulated microphone plays (16 kHz, mono, 16 bit, raw)"
+	default ""
+	help
+	  Empty means quiet noise. `--audio=<path>` overrides it. The recording loops.
+
+config MF_SIM_CARD_RAIL
+	bool "The simulated card has a supply the firmware can switch, as the Clip's"
+	help
+	  The card file gets a power(false) that cuts the pretend supply and counts it, and the next access counts a cold start. The tests
+	  read the counts with mf_sim_card_rail_stats().
+
+endif # MF_SIM
+
+if !MF_SIM
+
+config MF_DISK_NAME
+	string "Zephyr disk name of the card"
+	default "SD"
+	help
+	  The `disk-name` of the board's `zephyr,sdmmc-disk` node.
+
+endif # !MF_SIM
+
+config MF_OPUS_HOST
+	bool "Build Opus for the host (native_sim)"
+	default y if MF_SIM
+	help
+	  The Opus library of Seeed's reSpeaker_Clip module is written for ARM (inline assembly under -DOPUS_ARM_*). On native_sim the same
+	  source files, with the same options except the ARM ones, are built for the computer, so the simulated microphone is encoded by the
+	  codec of the boards (fixed point, which is bit exact with the ARM build) and a host test can decode it.
+
+config MF_OPUS_XTENSA
+	bool "Build Opus for the ESP32-S3 (Xtensa)"
+	default y if SOC_SERIES_ESP32S3
+	help
+	  The module's Opus is written for ARM, and the ESP32-S3 workspace (upstream Zephyr) does not carry the module. The same source files,
+	  without the ARM ones, are compiled for the S3 from MF_OPUS_SRC (a CMake variable that tools/mfb sets to the Opus directory of
+	  the reSpeaker_Clip module in the NCS workspace; see docs/building.md). Fixed point, as on the ARM boards, so the packets are the same.
+
+config MF_ENCODER_OPUS
+	bool "Encode with Opus (32 kbit/s, mono, 20 ms)"
+	depends on OPUS_CODEC || MF_OPUS_HOST || MF_OPUS_XTENSA
+	default y
+	help
+	  The Opus library comes from Seeed's reSpeaker_Clip module (BSD 3 clause), which west.yml pulls for every Nordic board. Every Nordic
+	  board builds it (CONFIG_OPUS_CODEC in boards/*/mf.conf); native_sim builds the same sources for the host (MF_OPUS_HOST), and the
+	  ESP32-S3 boards for Xtensa (MF_OPUS_XTENSA).
+
+config MF_MOTION_WAKE_THS
+	int "Motion sensor wake up threshold, in 1/64 of full scale"
+	default 2
+	range 1 63
+	help
+	  The LSM6DS3TR-C raises its interrupt when the acceleration changes by more than this (full scale is 2 g, so 2 is 62.5 mg). Unmeasured
+	  on a board: raise it if a desk knock or a passing lorry wakes the device, lower it if picking it up does not.
+
+config MF_FUEL_GAUGE
+	bool "Battery percent from Nordic's nRF Fuel Gauge library and a profile of the cell"
+	depends on NRF_FUEL_GAUGE
+	default y
+	help
+	  A model of the cell (charge that has flowed, not the voltage alone) in place of the port's voltage curve, on a board with an nPM1300
+	  charger (the Clip). The library is Nordic's binary (LicenseRef-Nordic-5-Clause, for use with Nordic SoCs); the profile of the Clip's
+	  240 mAh cell is Seeed's battery_model.inc from the reSpeaker_Clip module, included at build time and not copied. See ports/zephyr/mf_fuel_gauge.h.
+
+config MF_PM_LOCK_RADIO
+	bool "Hold off light sleep while advertising or connected"
+	default y
+	depends on PM
+	help
+	  The radio holds the same lock on light sleep (PM state standby) as the microphone does while it runs. Espressif's controller takes
+	  its own clock locks under ESP-IDF, which hal_espressif under Zephyr does not do for it, and whether it survives light sleep is
+	  unmeasured. Switch it off to find out, with a current meter at hand (boards/*/README.md, bring up list).
+
+config MF_OPUS_STATE_BYTES
+	int "Memory of the Opus encoder state"
+	depends on MF_ENCODER_OPUS
+	default 15360
+	help
+	  opus_encoder_get_size(1) is checked against it when the image starts. Measured for this library (Opus 1.6.1, fixed point, mono) in
+	  tests/zephyr/opus on a 64 bit host: 15268 bytes, which a 32 bit board only undercuts. The encoder state of the Omi's own build is
+	  7 KB because its Opus 1.2.1 is cut to CELT; this library keeps the SILK state in the size even when the setup never uses it. It was
+	  36000 at first, a guess. The test fails when the number is more than 1 KB above the need, so it stays honest.
+
+config MF_SETTINGS
+	bool "Keep the recording rules across a reboot (Zephyr settings over NVS)"
+	default y
+	depends on SETTINGS && NVS
+	help
+	  The rules the relay last sent (gesture mode, upload policy, speech detector tuning, advertising schedule) are written as they
+	  arrive and read back at boot (core/mf_settings.h, ports/zephyr/mf_kv.c). The image needs CONFIG_SETTINGS, CONFIG_SETTINGS_NVS and
+	  CONFIG_NVS (app/prj.conf) and a flash partition of 8 KB or more for them (a board's storage_partition, or the partition manager's
+	  settings_storage: the static maps in boards/ reserve one).
+
+config MF_UPDATE_BLE
+	bool "SMP image upload over Bluetooth, shown only inside a window that a signed command opens (docs/ota-ble.md)"
+	depends on MCUMGR_TRANSPORT_BT && MCUMGR_TRANSPORT_BT_DYNAMIC_SVC_REGISTRATION && MCUMGR_TRANSPORT_BT_PERM_RW_AUTHEN && MCUMGR_MGMT_NOTIFICATION_HOOKS && !MF_SIM
+	help
+	  The SMP service is not in the GATT table at boot. A signed update_mode command shows it for ten minutes. A peer needs an authenticated, encrypted bond
+	  (Secure Connections passkey) to use it, a request outside the window is refused. The signed command carries the hash of the approved image, and the
+	  port refuses `image test` and `image confirm` unless the second slot holds exactly that image.
+
+config MF_PROFILE
+	string "The device profile id of this build, for example omi/dk2 (docs/profiles.md)"
+	default ""
+	help
+	  tools/mfb sets it from the board, and sets MF_PROFILE_HASH from the profile file (devices/<id>.json of the server). The capability record reports both. Empty: not reported.
+
+config MF_PROFILE_HASH
+	string "The SHA-256 of the profile file that this build embeds, 64 hex digits, or empty"
+	default ""
+
+config MF_RUNTIME_REV
+	int "The revision of the Wearable App runtime in this image (0: none)"
+	default 0
+
+config MF_UPDATE_USB
+	bool "SMP image upload over a USB CDC serial port, open only inside a window that a signed command opens (docs/ota-ble.md)"
+	depends on MF_UPDATE_BLE && MCUMGR_TRANSPORT_UART && USB_DEVICE_STACK_NEXT
+	help
+	  The same gate as the Bluetooth door, on the cable. The SMP serial transport listens on a CDC ACM port (chosen zephyr,uart-mcumgr). A signed update_mode
+	  command with target usb, sent while the cable is in, opens the window. Outside the window every request is refused with an access error. The upload check,
+	  the copy guard and the hash gate are the ones of the Bluetooth door. The window is one flag for both doors: a Bluetooth window also lets a request through
+	  on the cable, and the other way round the Bluetooth service stays out of the GATT table.
+
+config MF_UPDATE_MIN_VERSION
+	string "The oldest firmware version this recorder takes by update, as major.minor.revision, or empty for none (core/mf_update.h)"
+	default "4.0.0"
+	help
+	  The first release is 4.0.0. The Bluetooth door refuses an image below this version, below the version floor of the recorder (core/mf_floor.h), or below the
+	  running one, before it writes one byte, and again before the copy starts. The stock bootloaders have no usable downgrade counter, so this is the guard.
+
+config MF_UPDATE_COPY_GUARD
+	bool "Refuse to start the stock bootloader's overwrite copy unless the cable is in and the cell is above 50 percent (core/mf_update.h)"
+	default y
+	depends on MF_UPDATE_BLE && !MF_SIM
+	help
+	  The stock MCUboot of the CV1 and the Clip overwrites the old image. A power cut early in that copy can leave a CV1 with no image, and only SWD (case
+	  opened) brings it back. With this option the update_mode command is refused with "need_cable" or "battery", and the SMP commands that start the copy
+	  (image state set and reset) are refused with the SMP codes 257 (cable) and 258 (cell).
+
+config MF_WATCHDOG
+	bool "Hardware watchdog, fed by a supervisor that checks the loops are alive (core/mf_watchdog.h, docs/watchdog.md)"
+	default y
+	depends on MF_SIM || WATCHDOG
+	help
+	  The nRF WDT (or the ESP32-S3 watchdog) resets the chip when the supervisor stops feeding it, which it does when the application loop, or the microphone
+	  reader while the microphone runs, has not checked in for 10 seconds. The reset restarts the image and the capability record says why ("boot_reason"). A bench build (MF_DEV=1 tools/mfb) leaves it off
+	  (app/overlays/dev.conf), because a stopped core must not be reset while a person looks at it; MF_WDT=1 puts it back.
+
+config MF_NOTE_FIXED_RAM
+	bool "The crash note and the watchdog record live in a reserved RAM area at a fixed address (docs/safe-mode.md)"
+	help
+	  The stock MCUboot of the CV1 and the Clip fills a 256 KB RAM array (the network core's slot, a flash simulator) with 0xFF at every reset, and that array covers
+	  where the linker would put a plain noinit variable. With this option the note sits in the RAM area of the board's one zephyr,memory-region devicetree node, outside the
+	  application's RAM and outside the loader's. The build stops when the board has no such node (ports/zephyr/mf_wdt.c), and tools/check_stock_layout.py checks the built image.
+
+config MF_RESTART
+	bool
+	default y if !MF_SIM
+	select REBOOT
+	help
+	  The restart that the fatal error handler makes after it has written the crash note, and the restart that a safe mode start makes to try a full start again
+	  (core/mf_safe.h, ports/zephyr/mf_wdt.c). It needs sys_reboot().
+
+config MF_CUE_TONE
+	bool "Play the cue tones on a speaker (core/mf_cue.h, ports/zephyr/mf_tone_i2s.c)"
+	depends on I2S && !MF_SIM
+	help
+	  The DK2's MAX98357A amplifier on I2S0 plays the cue table's beeps (Memo start, Ask start, End of turn and the rest). A board with no speaker leaves it off and
+	  plays the buzz and the LED only. The board's overlay must have the i2s0 node with its pins.
+
+config MF_WDT_TIMEOUT_MS
+	int "Hardware watchdog timeout in milliseconds"
+	depends on MF_WATCHDOG
+	default 20000
+	range 5000 120000
+	help
+	  The supervisor withholds the feed after a loop has been quiet for 10 seconds, so the chip resets between this timeout and this timeout plus 2 seconds after
+	  that. The start up of the application (the card mount, the boot hold of 2 seconds) is fed by hand and must stay far below it.
+
+config MF_WDT_STACK_SIZE
+	int "Stack of the watchdog supervisor thread"
+	depends on MF_WATCHDOG
+	default 2048
+	help
+	  The supervisor writes the record of a failed trial into the settings (NVS) the first time it withholds the feed.
+
+config MF_SEAL
+	bool "Seal the audio and take only signed commands (docs/sec10-protocol.md)"
+	default y if NRF_SECURITY || PSA_CRYPTO
+	depends on MF_SETTINGS && (MF_SIM || SOC_SERIES_NRF52 || SOC_SERIES_NRF53)
+	select PSA_WANT_GENERATE_RANDOM
+	select PSA_WANT_ALG_SHA_256
+	select PSA_WANT_ALG_ECDH
+	select PSA_WANT_ALG_ECDSA
+	select PSA_WANT_ECC_SECP_R1_256
+	select PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY
+	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_GENERATE
+	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_IMPORT
+	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_EXPORT
+	select PSA_WANT_ALG_GCM
+	select PSA_WANT_KEY_TYPE_AES
+	help
+	  The recorder makes its own key pair at first boot (PSA Crypto, a persistent key in the trusted storage whose key comes from the hardware unique key
+	  where the chip has one). Once the owner has enrolled a server key (a message in the pairing window, or over the cable in a serial build), every new
+	  segment is sealed on the card and over the air, and the commands that start the microphone, delete or wipe, change the rules or unpair need the
+	  server's signature. A recorder that is not enrolled behaves as before. The ESP32-S3 images do not carry it (they are not a target).
+
+config MF_ENROLL_SERIAL
+	bool "Take enrollment lines on the serial console (builds with MF_SERIAL=1)"
+	default y
+	depends on MF_SEAL && !MF_SIM && CONSOLE_GETLINE
+	help
+	  The cable path of enrolment: a tool reads the device's public key and writes the server's, one JSON line each way (core/mf_sec.h). Release images have
+	  no serial console, so they enroll through the pairing window over the encrypted link instead (docs/sec10-protocol.md section 7).
+
+config MF_PREROLL_BYTES
+	int "Memory of the encoded pre-roll"
+	default 12288 if MF_MODEL_DK1 || MF_MODEL_DK2
+	default 24576
+	help
+	  About 4 KB a second of Opus: 12 KB holds the 3 s default on the 256 KB nRF52840.
+
+config MF_CARD_IDLE_S
+	int "Seconds the card may be left untouched before its supply is cut (0 never)"
+	default 10
+	help
+	  Only on a board whose card has a supply the port can switch (the Clip's LDO2): with no segment open and nothing written for this
+	  long, the card is powered down, and the first access after it (or the first voiced frame, which wakes it ahead of the speech
+	  detector's decision) starts it from cold. Other boards ignore this.
+
+config MF_STACK_SIZE
+	int "Stack of the recorder thread"
+	default 24576 if MF_ENCODER_OPUS
+	default 6144
+	help
+	  With Opus the thread runs the CELT encoder, which the current Omi firmware measured at about 17.5 KB of stack (its own thread has 23 KB);
+	  the recorder and the card driver run on top of it. The real peak is measured on a board with the thread analyser (waiting on hardware).
+
+config MF_DIAG_GATT
+	bool "Diagnostics Bluetooth service for the logging mode (export and control from a tester's page), debug builds only"
+	depends on BT
+	help
+	  docs/diagnostics.md: one service on the relay service base, slots 0x0201 to 0x0204 (core/mf_gatt.h). The logging mode itself is always built
+	  in and is off until the owner switches it on (button at boot, or this service); this option only adds the service.
+	  Off in every release build. A tester's build asks for it (MF_DIAG=1 tools/mfb <image>, app/overlays/diag.conf). Where it is
+	  on, every attribute needs the same authenticated key as the relay service (ports/zephyr/mf_perm_zephyr.h).
+
+config MF_PAIRING
+	bool "Button gated pairing with stored bonds and a private address"
+	default y if BT && !MF_SIM
+	depends on BT
+	help
+	  core/mf_pair.h and ports/zephyr/mf_ble_gatt.c. A new pairing needs the owner's 5 second hold while nothing records, then one press to
+	  accept the code the phone shows (LE Secure Connections numeric comparison). Bonds are kept in flash. The address rotates (a resolvable
+	  private address, 15 minutes). The relay service needs it: its attributes need an authenticated key. Leave it on.
+
+# The application's Kconfig is read before Zephyr's, so these defaults are the ones that apply (as for MCUBOOT_IMGTOOL_SIGN_VERSION below).
+config BT_SETTINGS
+	default y if MF_PAIRING
+
+config BT_PRIVACY
+	default y if MF_PAIRING
+
+config BT_RPA_TIMEOUT
+	default 900 if MF_PAIRING
+
+config BT_SMP_SC_ONLY
+	default y if MF_PAIRING
+
+config BT_SMP_APP_PAIRING_ACCEPT
+	default y if MF_PAIRING
+
+config BT_MAX_PAIRED
+	default 2 if MF_PAIRING
+
+if SOC_SERIES_ESP32S3 && BT
+
+# The ESP32-S3 controller's modem sleep. Upstream hard codes both to 0 (hal_espressif zephyr/esp32s3/include/bt/esp_bt.h); the patch in
+# patches/hal_espressif reads these names. They are ESP-IDF's own names: when upstream defines them itself, the two definitions merge.
+config ESP32_BT_CTLR_SLEEP_MODE_1
+	bool "Bluetooth controller modem sleep (the radio and the controller sleep between connection events)"
+	default y
+	help
+	  Needs the hal_espressif patch (tools/apply_esp_patches; the build stops with a message when it is missing). The port calls
+	  esp_bt_sleep_enable() after the controller is enabled (ports/zephyr/mf_ble_gatt.c).
+
+choice ESP32_BT_CTLR_SLEEP_CLOCK
+	prompt "Clock the controller keeps time with while it sleeps"
+	depends on ESP32_BT_CTLR_SLEEP_MODE_1
+	default ESP32_BT_CTLR_SLEEP_CLOCK_MAIN_XTAL
+	help
+	  Each board's mf.conf picks one: the external 32 kHz crystal when the board has one (best accuracy and lowest power), else the main
+	  crystal, else the internal RC (136 kHz, worst accuracy: it needs wider connection windows).
+
+config ESP32_BT_CTLR_SLEEP_CLOCK_EXT_32K_XTAL
+	bool "External 32.768 kHz crystal"
+
+config ESP32_BT_CTLR_SLEEP_CLOCK_MAIN_XTAL
+	bool "Main crystal"
+
+config ESP32_BT_CTLR_SLEEP_CLOCK_RTC_SLOW
+	bool "Internal RC oscillator"
+
+endchoice
+
+endif # SOC_SERIES_ESP32S3 && BT
+
+config MF_AUDIO_STACK_SIZE
+	int "Stack of the microphone reader thread"
+	default 1536
+	help
+	  The thread only waits on the DMIC driver's queue and posts a wake up for the application loop (ports/zephyr/mf_audio_dmic.c).
+
+config MF_MIC_SLEEP
+	bool "Let the microphone sleep when it is quiet (T5838 acoustic wake)"
+	help
+	  The microphone stops its clock and draws about 20 uA instead of about 320 uA, and its WAKE pin wakes it on sound. The decision is core/mf_micsleep.h,
+	  the hardware is ports/zephyr/mf_audio_dmic.c. It needs the `mic-aad-*-gpios` properties in the board's /zephyr,user node (boards/omi_cv1/mf.overlay).
+	  Only the Omi CV1 has the parts for it, and it is off there until a board has passed
+	  a check on a board (MF_MIC_SLEEP=1 tools/mfb cv1 turns it on). The first words after a wake are a little shorter than with a microphone that never sleeps: boards/omi_cv1/README.md says by how much.
+	  Off, the image listens all the time, as before.
+
+config MF_MIC_SLEEP_HOLD_S
+	int "Seconds with no voiced frame before the microphone may sleep"
+	depends on MF_MIC_SLEEP
+	range 2 600
+	default 15
+
+config MF_MIC_SLEEP_SAFETY_S
+	int "Longest sleep in seconds: the microphone wakes then to look at the room again"
+	depends on MF_MIC_SLEEP
+	range 30 86400
+	default 600
+
+config MF_MIC_SLEEP_MARGIN_DB
+	int "dB above the learned background at which the microphone's wake threshold is set"
+	depends on MF_MIC_SLEEP
+	range 3 30
+	default 12
+
+config MF_MIC_SLEEP_MAX_SPL_DB
+	int "Highest wake threshold worth sleeping at, in dB SPL (above it the microphone does not sleep)"
+	depends on MF_MIC_SLEEP
+	range 60 97
+	default 75
+
+config MF_THREAD_PRIORITY
+	int "Priority of the recorder thread"
+	default 5
+
+config MF_FW_VERSION
+	string "Firmware version the capability record reports (24 characters at most), as major.minor.revision"
+	default "4.0.0"
+	help
+	  The server reads the version of a hosted image from its MCUboot header and confirms an update when the recorder's capability record
+	  says the same version, so the two must be one number: MCUBOOT_IMGTOOL_SIGN_VERSION below takes this value.
+
+# Zephyr's default is 0.0.0+0, which gave every image the version 0.0.0 (nothing could be newer, and CV1's downgrade prevention refuses an equal one).
+# The application's Kconfig is read before Zephyr's, so this default is the one that applies.
+config MCUBOOT_IMGTOOL_SIGN_VERSION
+	default MF_FW_VERSION
+
+config MF_DEVICE_NAME
+	string "Device id prefix"
+	default "dk2" if MF_MODEL_DK2
+	default "dk1" if MF_MODEL_DK1
+	default "cv1" if MF_MODEL_CV1
+	default "clip" if MF_MODEL_CLIP
+	default "esp" if MF_MODEL_XIAO_ESP32S3 || MF_MODEL_ESP32S3_I2S || MF_MODEL_ESP32S3_PDM
+	help
+	  The device id is this prefix, a dash and the hardware id (FICR on Nordic, the MAC on Espressif).
+
+endmenu

@@ -1,0 +1,68 @@
+#!/bin/sh
+# Applies the patches of one module to its checkout in the west workspace, idempotently. West cannot apply patches.
+#
+#   tools/apply_patches <module>          for example hal_espressif (the folders of patches/)
+#   tools/apply_esp_patches               the ESP32-S3 modules (hal_espressif)
+#
+# patches/<module>/manifest says where the module lives and which upstream revision the patches were written against:
+#   workspace=esp|ncs             esp is $MF_ESP_WS (default ~/ncs/mf-esp), ncs is $MF_WS (default ~/ncs/mf-ws335)
+#   path=modules/hal/espressif    the checkout, relative to the workspace
+#   revision=<sha>                the upstream revision of the patches (a different one only warns: the checks below decide)
+#   patch=<file>|<file the patch changes>|<marker>
+#       marker is a line that is in that file only while upstream still has the problem (for example the hard coded sleep mode). It is
+#       what tells "upstream fixed this itself" from "the patch no longer fits": without it the patch has to apply or the script fails.
+#
+# For each patch, in this order:
+#   git apply --reverse --check passes   already applied, skipped
+#   git apply --check passes             applied
+#   the marker is gone from the file     UNNEEDED, upstream changed it: nothing is applied; use upstream's own option (read the report)
+#   otherwise                            FAILS loudly (exit 1): the module changed under the patch, rework it
+# Exit status is 1 when any patch failed, 2 for a bad manifest or a missing checkout, else 0.
+# MF_PATCH_DIR overrides the folder of patches/ (the tests use it).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+root="${MF_PATCH_DIR:-$here/../patches}"
+mod="${1:-}"
+if [ -z "$mod" ] || [ ! -f "$root/$mod/manifest" ]; then
+    echo "apply_patches: no patches/$mod/manifest" >&2
+    exit 2
+fi
+man="$root/$mod/manifest"
+ws_kind=$(sed -n 's/^workspace=//p' "$man")
+rel=$(sed -n 's/^path=//p' "$man")
+want=$(sed -n 's/^revision=//p' "$man")
+case "$ws_kind" in
+    esp) ws="${MF_ESP_WS:-$HOME/ncs/mf-esp}" ;;
+    ncs) ws="${MF_WS:-$HOME/ncs/mf-ws335}" ;;
+    *) echo "apply_patches: $man: workspace must be esp or ncs" >&2; exit 2 ;;
+esac
+repo="$ws/$rel"
+if [ ! -e "$repo/.git" ]; then
+    echo "apply_patches: $repo is not a checkout (run west update first)" >&2
+    exit 2
+fi
+have=$(git -C "$repo" rev-parse HEAD 2>/dev/null)
+if [ -n "$want" ] && [ "$have" != "$want" ]; then
+    echo "note: $mod is at ${have:-unknown}, the patches were written against $want"
+fi
+failed=0
+while IFS="|" read -r name file marker; do
+    case "$name" in patch=*) name="${name#patch=}" ;; *) continue ;; esac
+    p="$root/$mod/$name"
+    if [ ! -f "$p" ]; then
+        echo "FAIL $name: the patch file is missing"
+        failed=1
+    elif git -C "$repo" apply --reverse --check "$p" >/dev/null 2>&1; then
+        echo "already applied: $name"
+    elif git -C "$repo" apply --check "$p" >/dev/null 2>&1; then
+        git -C "$repo" apply "$p" && echo "applied: $name"
+    elif [ -n "$marker" ] && [ -f "$repo/$file" ] && ! grep -qF -- "$marker" "$repo/$file"; then
+        echo "UNNEEDED: $name. $file no longer has: $marker"
+        echo "  upstream changed it; the patch is not applied. Use upstream's own option and drop this patch (see docs/building.md)."
+    else
+        echo "FAIL $name: it neither applies nor is applied, and upstream still has the problem. $mod changed under the patch: rework it."
+        failed=1
+    fi
+done <"$man"
+[ "$failed" = 1 ] && exit 1
+exit 0

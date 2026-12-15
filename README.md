@@ -21,6 +21,15 @@
 
 ## Supported recorders
 
+<table>
+  <tr>
+    <td align="center" width="25%"><a href="https://texzel.com/devices/omi-cv1/"><img alt="Omi CV1" src="docs/devices/omi-cv1.jpg"></a><br>Omi CV1</td>
+    <td align="center" width="25%"><a href="https://texzel.com/devices/omi-devkit-2/"><img alt="Omi DevKit 2" src="docs/devices/omi-devkit-2.jpg"></a><br>Omi DevKit 2</td>
+    <td align="center" width="25%"><a href="https://texzel.com/devices/respeaker-clip/"><img alt="reSpeaker Clip" src="docs/devices/respeaker-clip.jpg"></a><br>reSpeaker Clip</td>
+    <td align="center" width="25%"><a href="https://texzel.com/devices/xiao-esp32s3-sense/"><img alt="XIAO ESP32S3 Sense" src="docs/devices/xiao-esp32s3-sense.jpg"></a><br>XIAO ESP32S3 Sense</td>
+  </tr>
+</table>
+
 | Recorder | Chip | Build | Install |
 |---|---|---|---|
 | [Omi CV1](https://texzel.com/devices/omi-cv1/) | nRF5340 | `tools/mfb cv1` | Bluetooth |

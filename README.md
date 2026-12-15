@@ -82,7 +82,7 @@ To add a recorder, start from the directory of the closest one. [Help add a devi
 
 Texzel firmware is licensed under the **Apache License 2.0** (see [LICENSE](LICENSE)). No commercial licence is needed.
 
-* Contributors sign a CLA first. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLA.md](CLA.md).
+* Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 * The name Texzel and the logo are not open licensed. See [TRADEMARKS.md](TRADEMARKS.md).
 * Upstream notices are in [NOTICE](NOTICE). Third party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The full list of credits is in [CREDITS.md](CREDITS.md).
 

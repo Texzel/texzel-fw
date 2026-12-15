@@ -141,5 +141,5 @@ Every dependency from the licence audit of 26/11/2026 is here with its licence a
 ## 5. People
 
 * Sajid Ahamed, the owner and the author of Texzel.
-* The contributors who signed the CLA (see `CONTRIBUTING.md`).
+* Everyone who sent a change (see `CONTRIBUTING.md`).
 * Everyone named in `NOTICE`.

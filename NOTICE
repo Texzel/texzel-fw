@@ -2,7 +2,7 @@ Texzel firmware
 Copyright (c) 2026 Sajid Ahamed
 
 Texzel firmware is licensed under the Apache License, Version 2.0 (LICENSE). The name Texzel and the logo follow TRADEMARKS.md. They are not open licensed.
-Contributions are accepted under the CLA (CLA.md). Other software that the firmware uses is listed in THIRD_PARTY_NOTICES.md and CREDITS.md.
+Contributions are accepted under the Apache License 2.0. Other software that the firmware uses is listed in THIRD_PARTY_NOTICES.md and CREDITS.md.
 The patches in patches/ change Apache 2.0 files and stay Apache 2.0.
 
 Texzel was built and rebased on the work of Omi and of an earlier fork of Omi. The MIT notices that the law requires are in items 1 and 5.
